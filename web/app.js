@@ -20,6 +20,7 @@ let need = null;
 let selectedAvatar = null;
 let selectedBoard = null;
 let selectedLlm = null;
+let selectedThinking = null;
 let speakDraft = '';
 let rec = null;              // 正在录音（语音输入）
 let soundOn = true;
@@ -487,6 +488,7 @@ function renderLlmRow() {
   const llms = (meta.llms && meta.llms.length) ? meta.llms : [];
   selectedLlm = meta.default_llm || (llms[0] && llms[0].id) || null;
   if (llms.length && !llms.some((x) => x.id === selectedLlm)) selectedLlm = llms[0].id;
+  selectedThinking = meta.default_thinking || 'max';
   const row = $('#llm-row');
   if (!row) return;
   row.innerHTML = '';
@@ -509,6 +511,25 @@ function renderLlmUI() {
   $$('.llm-card').forEach((el) => el.classList.toggle('selected', el.dataset.llm === selectedLlm));
   const lc = $('#llm-count');
   if (lc && meta && meta.ai_mode === 'stub') lc.textContent = '当前为启发式测试模式（未接大模型）';
+  renderThinkRow();
+}
+
+function renderThinkRow() {
+  const row = $('#think-row');
+  if (!row) return;
+  const cur = ((meta && meta.llms) || []).find((x) => x.id === selectedLlm);
+  const opts = (meta && meta.thinking_options) || [];
+  if (!cur || !cur.thinking || !opts.length) { row.hidden = true; row.innerHTML = ''; return; }
+  row.hidden = false;
+  const def = meta.default_thinking || 'max';
+  row.innerHTML = `<span class="think-label">思考强度</span>` + opts.map((o) => `
+    <button type="button" class="think-pill${o.id === selectedThinking ? ' selected' : ''}" data-think="${escapeHtml(o.id)}" title="${escapeHtml(o.desc || '')}">
+      ${escapeHtml(o.name)}${o.id === def ? ' · 默认' : ''}
+    </button>`).join('');
+  $$('.think-pill', row).forEach((b) => b.addEventListener('click', () => {
+    selectedThinking = b.dataset.think;
+    renderThinkRow();
+  }));
 }
 
 function currentBoard() {
@@ -618,6 +639,7 @@ async function startGame() {
   try {
     const res = await api('POST', 'api/game/new', {
       avatar: selectedAvatar, board: selectedBoard || undefined, engine: selectedLlm || undefined,
+      thinking: selectedThinking || undefined,
     });
     if (!res.ok || res.data.error) throw new Error(res.data.error || '开局失败');
     sid = res.data.sid;
@@ -1176,6 +1198,8 @@ function renderHud() {
     let txt = state.board_info.name || '';
     const llm = ((meta && meta.llms) || []).find((x) => x.id === state.engine);
     if (llm) txt += ` · ${llm.short || llm.name} AI`;
+    const th = ((meta && meta.thinking_options) || []).find((o) => o.id === state.thinking);
+    if (llm && th) txt += ` · 思考${th.name}`;
     tb.textContent = txt;
   }
   const rv = $('#btn-review');

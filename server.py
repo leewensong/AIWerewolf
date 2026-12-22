@@ -25,7 +25,8 @@ if str(ROOT) not in sys.path:
 
 from engine import roster, rules  # noqa: E402
 from engine.game import ConflictError, Game, GameError  # noqa: E402
-from engine.llm import DEFAULT_ENGINE, LLMClient, engine_specs, get_engine  # noqa: E402
+from engine.llm import (DEFAULT_ENGINE, DEFAULT_THINKING, LLMClient, THINKING_IDS,  # noqa: E402
+                         THINKING_LEVELS, engine_specs, get_engine)
 from engine.presence import PresenceBoard  # noqa: E402
 from engine.tts import TtsClient, tts_text  # noqa: E402
 from workers.manager import AsrWorker, FaceWorker  # noqa: E402
@@ -54,11 +55,20 @@ class GameStore:
     def is_busy(self, sid: str) -> bool:
         return sid in self.busy
 
-    def llm_for(self, engine_id: str | None):
-        """按对局绑定的引擎取 LLM 客户端（未知/缺省回落到默认引擎）。"""
+    def llm_for(self, engine_id: str | None, thinking: str | None = None):
+        """按对局绑定的引擎（及可选思考强度）取 LLM 客户端（未知/缺省回落到默认引擎）。"""
         if engine_id and engine_id in self.engines:
-            return self.engines[engine_id]
-        return self.llm
+            client = self.engines[engine_id]
+        else:
+            client = self.llm
+        if client is None or not thinking:
+            return client
+        spec = get_engine(getattr(client, "engine_id", "") or "") or {}
+        if not spec.get("thinking"):
+            return client
+        if str(client.reasoning_effort or "").strip().lower() == str(thinking).strip().lower():
+            return client
+        return client.with_effort(thinking)
 
     def lock(self, sid: str) -> asyncio.Lock:
         if sid not in self.locks:
@@ -75,7 +85,7 @@ class GameStore:
             return None
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
-            game = Game.restore(state, llm=self.llm_for(state.get("engine")))
+            game = Game.restore(state, llm=self.llm_for(state.get("engine"), state.get("thinking")))
         except Exception as exc:  # noqa: BLE001
             LOG.warning("读取对局存档失败 %s: %s", sid, exc)
             return None
@@ -344,8 +354,11 @@ async def api_meta(request):
         "rules_md": RULES_MD,
         "ai_mode": "llm" if request.app["llm_client"] else "stub",
         "llms": [{"id": sp["id"], "name": sp["name"], "short": sp["short"], "model": sp["model"],
-                  "desc": sp["desc"], "default": sp["id"] == DEFAULT_ENGINE} for sp in engine_specs()],
+                  "desc": sp["desc"], "thinking": bool(sp.get("thinking")),
+                  "default": sp["id"] == DEFAULT_ENGINE} for sp in engine_specs()],
         "default_llm": DEFAULT_ENGINE,
+        "thinking_options": THINKING_LEVELS,
+        "default_thinking": DEFAULT_THINKING,
         "asr_enabled": bool(request.app["asr"].enabled),
     })
 
@@ -469,11 +482,21 @@ async def api_new_game(request):
         engine = DEFAULT_ENGINE
     if not isinstance(engine, str) or get_engine(engine) is None:
         return err("请选择有效的 AI 引擎")
+    spec = get_engine(engine) or {}
+    thinking = body.get("thinking") if isinstance(body, dict) else None
+    if spec.get("thinking"):
+        if thinking in (None, ""):
+            thinking = DEFAULT_THINKING
+        if not isinstance(thinking, str) or thinking not in THINKING_IDS:
+            return err("请选择有效的思考强度")
+    else:
+        thinking = None       # 不思考的引擎忽略该选项
     store: GameStore = app["store"]
-    llm = store.llm_for(engine)
+    llm = store.llm_for(engine, thinking)
     sid = secrets.token_hex(8)
     try:
-        game = await asyncio.to_thread(Game.new, sid, avatar, llm, board_id=board_id, engine=engine)
+        game = await asyncio.to_thread(Game.new, sid, avatar, llm, board_id=board_id, engine=engine,
+                                       thinking=thinking)
     except GameError as exc:
         return err(str(exc))
     try:

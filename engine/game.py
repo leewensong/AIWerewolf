@@ -71,7 +71,8 @@ class Game:
     def new(cls, sid: str, avatar_id: str, llm=None, seed: int | None = None,
             rng: random.Random | None = None, lineup: list[str] | None = None,
             roles: list[str] | None = None, ai: LocalAI | None = None,
-            board_id: str | None = None, engine: str | None = None) -> "Game":
+            board_id: str | None = None, engine: str | None = None,
+            thinking: str | None = None) -> "Game":
         if avatar_id not in BY_ID:
             raise GameError("请选择有效的角色")
         board_id = board_id or rules.DEFAULT_BOARD
@@ -123,6 +124,7 @@ class Game:
             "seed": seed,
             "board": board["id"],
             "engine": engine or DEFAULT_ENGINE,
+            "thinking": thinking,
             "round": 1,
             "phase": "night",
             "stage": "night_start",
@@ -1585,6 +1587,7 @@ class Game:
             "sid": s["sid"], "round": s["round"], "phase": s["phase"], "stage": s["stage"],
             "phase_label": self._phase_label(), "board": s["board"],
             "engine": s.get("engine") or DEFAULT_ENGINE,
+            "thinking": s.get("thinking"),
             "board_info": {"id": board["id"], "name": board["name"], "subtitle": board["subtitle"],
                            "players": board["players"], "roles": dict(board["roles"])},
             "seats": seats, "human": human_info,
@@ -1605,6 +1608,7 @@ class Game:
     def restore(cls, state: dict, llm=None) -> "Game":
         state.setdefault("board", rules.DEFAULT_BOARD)
         state.setdefault("engine", DEFAULT_ENGINE)
+        state.setdefault("thinking", None)
         state.setdefault("guard", {"last": None, "history": []})
         state.setdefault("idiot", {"revealed": None})
         state.setdefault("nights", [])

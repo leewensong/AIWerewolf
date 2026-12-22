@@ -593,19 +593,49 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(r.status, 400)
         self.assertIn("引擎", (await r.json())["error"])
 
+    async def test_08b_thinking_level_option(self):
+        """思考强度档位：meta 暴露选项、默认 max；/api/game/new 可指定并绑定到对局；非法值 400。"""
+        r = await self.client.get("/api/meta")
+        meta = await r.json()
+        self.assertEqual([x["id"] for x in meta["thinking_options"]], ["max", "high", "medium", "low"])
+        self.assertEqual(meta["default_thinking"], "max")
+        self.assertTrue(next(x for x in meta["llms"] if x["id"] == "deepseek")["thinking"])
+        self.assertFalse(next(x for x in meta["llms"] if x["id"] == "qwen")["thinking"])
+        # 缺省 → max
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia"})
+        self.assertEqual(r.status, 200)
+        self.assertEqual((await r.json())["state"]["thinking"], "max")
+        # 显式 low → 绑定到对局，存档再读回仍是 low
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "thinking": "low"})
+        self.assertEqual(r.status, 200)
+        d = await r.json()
+        self.assertEqual(d["state"]["thinking"], "low")
+        sid = d["sid"]
+        r = await self.client.get(f"/api/game/{sid}/state")
+        self.assertEqual((await r.json())["state"]["thinking"], "low")
+        # 非法档位 → 400
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "thinking": "ultra"})
+        self.assertEqual(r.status, 400)
+        self.assertIn("思考强度", (await r.json())["error"])
+        # qwen 不思考：忽略 thinking
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "engine": "qwen", "thinking": "low"})
+        self.assertEqual(r.status, 200)
+        self.assertIsNone((await r.json())["state"]["thinking"])
+
     async def test_09_asr_disabled_and_frontend_hooks(self):
         r = await self.client.post("/api/asr", data=b"\x00" * 10000)
         self.assertEqual(r.status, 503)
         self.assertIn("语音识别", (await r.json())["error"])
         html = await (await self.client.get("/")).text()
-        for needle in ('id="llm-row"', 'id="draft-input"', 'id="draft-wrap"', 'id="end-vip"'):
+        for needle in ('id="llm-row"', 'id="think-row"', 'id="draft-input"', 'id="draft-wrap"', 'id="end-vip"'):
             self.assertIn(needle, html)
         js = await (await self.client.get("/static/app.js")).text()
         for needle in ("api/asr", "btn-mic", "speakDraft", "draft-input", "renderLlmRow", "eventBusyLabel",
-                       "vip-vote", "renderVip", "submitVipVote"):
+                       "vip-vote", "renderVip", "submitVipVote", "renderThinkRow", "selectedThinking"):
             self.assertIn(needle, js)
         css = await (await self.client.get("/static/style.css")).text()
         self.assertIn(".end-vip", css)
+        self.assertIn(".think-pill", css)
 
 
 if __name__ == "__main__":

@@ -693,6 +693,16 @@ img { display: block; }
 .llm-card .llm-sub { margin-top: 3px; font-size: 11.5px; color: var(--muted); }
 .llm-card .llm-model { margin-top: 5px; font-size: 10.5px; color: #8ea1bd; word-break: break-all; }
 @media (max-width: 760px) { .llm-row { grid-template-columns: 1fr; } }
+.think-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.think-row[hidden] { display: none; }
+.think-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.think-pill {
+  padding: 6px 12px; border-radius: 999px; font-size: 12px; white-space: nowrap;
+  color: #dbe1ee; background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1); transition: all 0.14s;
+}
+.think-pill:hover { border-color: var(--gold-dim); background: rgba(232, 185, 106, 0.07); }
+.think-pill.selected { border-color: var(--gold); color: var(--gold-soft); background: rgba(232, 185, 106, 0.14); }
 
 /* ---------------------------------- 语音输入按钮 / 发言草稿 ---------------------------------- */
 .dock-input-btns { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
