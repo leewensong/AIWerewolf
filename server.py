@@ -26,6 +26,7 @@ if str(ROOT) not in sys.path:
 from engine import roster, rules  # noqa: E402
 from engine.game import ConflictError, Game, GameError  # noqa: E402
 from engine.llm import DEFAULT_ENGINE, LLMClient, engine_specs, get_engine  # noqa: E402
+from engine.presence import PresenceBoard  # noqa: E402
 from engine.tts import TtsClient, tts_text  # noqa: E402
 from workers.manager import AsrWorker, FaceWorker  # noqa: E402
 
@@ -306,12 +307,11 @@ async def api_meta(request):
     })
 
 
-async def api_health(request):
-    app = request.app
+async def _collect_health(app):
     cache = app.get("_health_cache")
     now = time.time()
     if cache and now - cache["t"] < 2.0:
-        return ok(cache["data"])
+        return cache["data"]
     llm_client: LLMClient | None = app["llm_client"]
     if llm_client is None:
         llm_health = {"ok": False, "enabled": False, "model": "stub"}
@@ -340,7 +340,73 @@ async def api_health(request):
         "sessions": len(app["store"].games),
     }
     app["_health_cache"] = {"t": now, "data": data}
+    return data
+
+
+async def api_health(request):
+    return ok(await _collect_health(request.app))
+
+
+async def api_status(request):
+    app = request.app
+    health = await _collect_health(app)
+    snap = app["presence"].snapshot()
+    llm = health.get("llm") or {}
+    llms = health.get("llms") or []
+    tts = health.get("tts") or {}
+    face = health.get("face") or {}
+    asr = health.get("asr") or {}
+    llm_ok = bool(llm.get("ok")) or any(bool(item.get("ok")) for item in llms)
+    data = dict(snap)
+    data.update({
+        "ok": True,
+        "components": {
+            "llm": {
+                "ok": llm_ok,
+                "mode": "stub" if llm.get("enabled") is False else "llm",
+                "models": [item.get("name") or item.get("id") for item in llms if item.get("ok")],
+            },
+            "tts": {
+                "ok": bool(tts.get("available") and tts.get("enabled") is not False),
+                "ready": bool(tts.get("ready")),
+            },
+            "asr": {
+                "ok": bool(asr.get("ready")),
+                "alive": bool(asr.get("alive")),
+                "enabled": asr.get("enabled") is not False,
+            },
+            "face": {
+                "ok": bool(face.get("ready")),
+                "alive": bool(face.get("alive")),
+                "enabled": face.get("enabled") is not False,
+            },
+        },
+        "active_games": sum(1 for user in snap.get("users", []) if user.get("page") == "game"),
+        "games": len(app["store"].games),
+    })
     return ok(data)
+
+
+async def api_presence(request):
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return err("请求格式无效")
+    try:
+        request.app["presence"].beat(body)
+    except ValueError as exc:
+        return err(str(exc))
+    return ok({})
+
+
+async def api_presence_leave(request):
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    if isinstance(body, dict):
+        request.app["presence"].leave(body.get("id"))
+    return ok({})
 
 
 async def api_new_game(request):
@@ -682,6 +748,7 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app["audio_jobs"] = AudioJobs(app["tts"], enabled=tts_enabled)
     app["face"] = FaceWorker(enabled=face_enabled)
     app["asr"] = AsrWorker(enabled=asr_enabled)
+    app["presence"] = PresenceBoard(visits_path=ROOT / "data" / "presence_visits.json")
     app["prewarm"] = prewarm
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)
@@ -696,6 +763,9 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
 
     app.router.add_get("/api/meta", api_meta)
     app.router.add_get("/api/health", api_health)
+    app.router.add_get("/api/status", api_status)
+    app.router.add_post("/api/presence", api_presence)
+    app.router.add_post("/api/presence-leave", api_presence_leave)
     app.router.add_post("/api/game/new", api_new_game)
     app.router.add_get("/api/game/{sid}/state", api_state)
     app.router.add_post("/api/game/{sid}/advance", api_advance)

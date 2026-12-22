@@ -3,6 +3,7 @@
 // 事件驱动播放：speech(TTS + RealFaceXG 口型) / narrator / vote / death / private / game_over
 // ============================================================
 import { portrait } from '../rf/frames.js';
+import { Presence } from './presence.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -39,6 +40,24 @@ let ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode:
 // 赛后 VIP 评选 UI 状态
 let vipPick = null;
 let vipBusy = false;
+
+// 状态页在线统计：页面可见时每 10 秒上报心跳
+const presence = new Presence();
+function presenceInfo() {
+  const chars = (meta && meta.characters) || [];
+  if (!state) {
+    const c = chars.find((x) => x.id === selectedAvatar);
+    return { name: c ? c.name : '未选角', page: 'lobby', chapter: '选角大厅' };
+  }
+  const name = (state.human && state.human.name) || '玩家';
+  if (state.finished) {
+    const title = state.winner && state.winner.text ? state.winner.text : '对局结束';
+    return { name, page: 'ended', chapter: `结局 · ${title}`.slice(0, 80) };
+  }
+  const chapter = [`第 ${state.round} 轮`, state.phase_label || ''].filter(Boolean).join(' · ');
+  return { name, page: 'game', chapter: chapter.slice(0, 80) };
+}
+function syncPresence() { presence.update(presenceInfo()); }
 
 // ------------------------------ API 封装 ------------------------------
 async function api(method, url, body) {
@@ -507,6 +526,7 @@ function selectAvatar(id) {
       <div class="pp-sub">${c.age}岁 · ${escapeHtml(c.job)} · ${escapeHtml(c.tagline)}</div></div></div>`;
   }
   updateStartBtn();
+  syncPresence();
 }
 
 function renderServices() {
@@ -968,6 +988,7 @@ function renderHud() {
   }
   const rv = $('#btn-review');
   if (rv) rv.hidden = !state.finished;
+  syncPresence();
 }
 
 function campClass(role) {
@@ -1765,6 +1786,7 @@ async function init() {
     return;
   }
   renderLobby();
+  syncPresence();
 
   const resumed = await tryResume();
   if (!resumed) {
