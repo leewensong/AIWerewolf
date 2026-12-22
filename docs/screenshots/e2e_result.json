@@ -1,0 +1,69 @@
+{
+  "ok": true,
+  "url": "http://127.0.0.1:8098",
+  "cardCount": 12,
+  "games": [
+    {
+      "steps": 26,
+      "speaks": 2,
+      "votes": 2,
+      "wolfKills": 0,
+      "seerChecks": 0,
+      "witchActs": 0,
+      "hunterActs": 1,
+      "skips": 21,
+      "midShot": true,
+      "finished": true,
+      "title": "狼人阵营胜利",
+      "reason": "所有神职已出局（屠神）",
+      "logLines": 32,
+      "roles": [
+        "猎人",
+        "女巫",
+        "平民",
+        "平民",
+        "预言家",
+        "狼人",
+        "平民",
+        "狼人",
+        "狼人"
+      ]
+    },
+    {
+      "steps": 21,
+      "speaks": 2,
+      "votes": 3,
+      "wolfKills": 1,
+      "seerChecks": 0,
+      "witchActs": 0,
+      "hunterActs": 0,
+      "skips": 15,
+      "midShot": false,
+      "finished": true,
+      "title": "狼人阵营胜利",
+      "reason": "所有神职已出局（屠神）",
+      "logLines": 35,
+      "roles": [
+        "狼人",
+        "猎人",
+        "狼人",
+        "平民",
+        "预言家",
+        "狼人",
+        "平民",
+        "平民",
+        "女巫"
+      ]
+    }
+  ],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "screenshots": [
+    "docs/screenshots/00-lobby.png",
+    "docs/screenshots/01-lobby-selected.png",
+    "docs/screenshots/02-game-start.png",
+    "docs/screenshots/01-playing.png",
+    "docs/screenshots/01-gameover.png",
+    "docs/screenshots/02-gameover.png"
+  ]
+}

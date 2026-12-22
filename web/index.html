@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI 狼人杀 · RealFaceXG</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <!-- ============================== 选角大厅 ============================== -->
+  <section id="screen-lobby" class="screen active">
+    <div class="lobby-bg"></div>
+    <div class="lobby-inner">
+      <header class="lobby-head">
+        <div class="brand-mark">狼</div>
+        <div class="lobby-title">
+          <h1>AI 狼人杀</h1>
+          <p>1 名玩家 + 8 名 AI 玩家 · RealFaceXG 实时数字人 · 9 人局「预女猎」</p>
+        </div>
+        <button class="ghost-btn" id="btn-rules-lobby">规则说明</button>
+      </header>
+
+      <div class="lobby-banner">
+        <div class="banner-left">
+          <p class="eyebrow">9 人局 · 三神三狼三民</p>
+          <p class="banner-text">选一个属于你的形象入座。其余 8 个席位由系统从剩余角色中均衡抽取 AI 玩家——他们会用自己的性格、声线和实时口型，与你试探、辩论、投票。</p>
+          <div class="chip-row">
+            <span class="chip">预言家 · 每晚查验</span>
+            <span class="chip">女巫 · 解药 / 毒药</span>
+            <span class="chip">猎人 · 出局开枪</span>
+            <span class="chip">屠边胜负</span>
+          </div>
+        </div>
+        <div class="services" id="lobby-services"></div>
+      </div>
+
+      <div class="grid-head">
+        <h2>选择你的形象</h2>
+        <span id="lobby-count">12 位角色</span>
+      </div>
+      <div class="char-grid" id="char-grid"></div>
+    </div>
+    <footer class="lobby-footer">
+      <div class="picked" id="picked-preview"><span class="picked-empty">尚未选择角色</span></div>
+      <button class="primary-btn" id="btn-start" disabled>入座开局</button>
+    </footer>
+  </section>
+
+  <!-- ============================== 牌桌 ============================== -->
+  <section id="screen-game" class="screen">
+    <header class="game-topbar">
+      <div class="top-left">
+        <span class="brand-mini">AI 狼人杀</span>
+        <span class="top-board">9 人局 · 预女猎</span>
+      </div>
+      <div class="phase-pill" id="phase-label">准备中…</div>
+      <div class="top-right">
+        <button class="icon-btn" id="btn-sound">🔊 声音</button>
+        <button class="icon-btn" id="btn-rules">规则</button>
+        <button class="icon-btn" id="btn-leave">离开牌桌</button>
+      </div>
+    </header>
+
+    <div class="game-main">
+      <div class="game-left">
+        <div class="table-area" id="table-area">
+          <div class="table-surface"></div>
+          <div class="seats" id="seats"></div>
+
+          <div class="stage" id="stage">
+            <div class="narrator-banner" id="narrator-banner" hidden>
+              <span class="narrator-tag">法官</span>
+              <p id="narrator-text"></p>
+            </div>
+            <div class="stage-frame" id="stage-frame">
+              <img id="stage-photo" alt="发言者" hidden>
+              <canvas id="stage-face" width="448" height="448"></canvas>
+              <div class="frame-caption" id="frame-caption" hidden></div>
+            </div>
+            <div class="stage-meta">
+              <span class="stage-seat" id="stage-seat">—</span>
+              <span class="stage-name" id="stage-name">等待开局</span>
+              <span class="stage-tag" id="stage-tag" hidden>正在发言</span>
+            </div>
+            <div class="stage-bubble" id="stage-bubble">
+              <p id="stage-text">选择角色后入座，天黑请闭眼。</p>
+            </div>
+          </div>
+
+          <div class="me-card" id="me-card"></div>
+        </div>
+
+        <div class="dock-wrap">
+          <div class="dock" id="dock"></div>
+        </div>
+      </div>
+
+      <aside class="side-panel">
+        <div class="side-head">
+          <span>对局记录</span>
+          <span class="side-hint" id="side-round"></span>
+        </div>
+        <div class="log" id="log"></div>
+      </aside>
+    </div>
+
+    </section>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <!-- ============================== 结算遮罩 ============================== -->
+  <div class="overlay" id="overlay-end" hidden>
+    <div class="end-card">
+      <p class="eyebrow" id="end-eyebrow">GAME OVER</p>
+      <h2 id="end-title">好人阵营胜利</h2>
+      <p class="end-reason" id="end-reason"></p>
+      <div class="end-roles" id="end-roles"></div>
+      <div class="end-actions">
+        <button class="primary-btn" id="btn-again">再来一局</button>
+        <button class="ghost-btn" id="btn-view-table">查看牌桌</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================== 规则弹窗 ============================== -->
+  <div class="overlay" id="modal-rules" hidden>
+    <div class="rules-card">
+      <div class="rules-head">
+        <h2>9 人局规则 · 预女猎</h2>
+        <button class="icon-btn" id="btn-rules-close">关闭</button>
+      </div>
+      <pre id="rules-text"></pre>
+    </div>
+  </div>
+</div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

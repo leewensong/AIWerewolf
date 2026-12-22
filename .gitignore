@@ -1,0 +1,14 @@
+# macOS / 编辑器
+.DS_Store
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# 运行期数据（对局会话、RealFaceXG scratch、日志）
+data/
+logs/
+*.log
+*.pid

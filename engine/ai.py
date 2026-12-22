@@ -1,0 +1,486 @@
+# -*- coding: utf-8 -*-
+"""AI 玩家：提示词构造、输出校验与启发式降级。
+
+提示词只能由 Game 传入的 ctx 构造；ctx 仅包含该 AI 自己的身份与公开信息。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import random
+import re
+
+from .rules import MAX_SPEECH_CHARS, ROLES
+from .llm import LLMError
+
+LOG = logging.getLogger(__name__)
+
+ROLE_PROMPT = {
+    "wolf": "狼人。每晚你和狼队友共同选择一名玩家袭击；白天要隐藏身份，可以悍跳预言家或带节奏。",
+    "seer": "预言家。每晚你可以查验一名玩家是「狼人」还是「好人」。",
+    "witch": "女巫。你有一瓶解药和一瓶毒药，每晚最多用一瓶；仅首夜可以自救；解药未使用时每晚能看到被狼人击杀的玩家。",
+    "hunter": "猎人。你被狼人击杀或被投票放逐时可以开枪带走一名存活玩家；被女巫毒杀不能开枪。",
+    "villager": "平民。没有夜间技能，只能依靠发言与投票找出狼人。",
+}
+
+COMMON_RULES = (
+    "本局为 9 人局：3 名狼人、预言家、女巫、猎人、3 名平民；屠边规则——狼人全部出局则好人胜，"
+    "神职全灭或平民全灭则狼人胜。白天所有存活玩家依次发言并投票放逐一人，平票进入 PK。"
+)
+
+
+def _alive_line(ctx) -> str:
+    return "、".join(f"{p['seat']}号 {p['name']}" for p in ctx["alive"]) or "无人"
+
+
+def _dead_line(ctx) -> str:
+    dead = ctx.get("dead") or []
+    if not dead:
+        return "暂无"
+    return "、".join(f"{p['seat']}号 {p['name']}" for p in dead)
+
+
+def summarize(talks: list[dict]) -> dict:
+    """从公开演讲中提取简单线索，供提示词与降级启发式使用。"""
+    seer_claims: list[int] = []
+    wolf_accused: list[int] = []
+    mentions: dict[int, int] = {}
+    for item in talks:
+        text = item.get("text", "")
+        seat = item.get("seat")
+        if re.search(r"(我是|我跳|我才是|我这里是)\s*预言家", text):
+            if seat not in seer_claims:
+                seer_claims.append(seat)
+        for m in re.finditer(r"查杀\s*(\d)\s*号", text):
+            t = int(m.group(1))
+            if t not in wolf_accused:
+                wolf_accused.append(t)
+        for m in re.finditer(r"(?:查验了?|验了?|首验了?)\s*(\d)\s*号[^。！？\n]{0,14}?(?:是|为)?\s*狼人", text):
+            t = int(m.group(1))
+            if t not in wolf_accused:
+                wolf_accused.append(t)
+        if seat in seer_claims:
+            for m in re.finditer(r"(\d)\s*号[^。！？\n]{0,8}?(?:是|为)\s*狼人", text):
+                t = int(m.group(1))
+                if t not in wolf_accused:
+                    wolf_accused.append(t)
+        for m in re.finditer(r"(\d)\s*号", text):
+            t = int(m.group(1))
+            if t != seat:
+                mentions[t] = mentions.get(t, 0) + 1
+    return {"seer_claims": seer_claims, "wolf_accused": wolf_accused, "mentions": mentions}
+
+
+def _private_lines(ctx) -> list[str]:
+    me = ctx["me"]
+    role = me["role"]
+    lines: list[str] = []
+    if role == "wolf":
+        mates = ctx.get("teammates") or []
+        if mates:
+            lines.append("狼队友：" + "、".join(
+                f"{m['seat']}号 {m['name']}" + ("" if m.get("alive", True) else "（已出局）") for m in mates))
+        wl = ctx.get("wolf_log") or []
+        if wl:
+            lines.append("狼队夜间密聊记录：\n  " + "\n  ".join(wl[-8:]))
+    elif role == "seer":
+        checks = ctx.get("seer_checks") or []
+        if checks:
+            lines.append("你的查验记录：" + "；".join(
+                f"第{c['round']}晚 查验 {c['target']}号 {c['name']} → {'狼人' if c['wolf'] else '好人'}" for c in checks))
+        else:
+            lines.append("你还没有查验过任何人。")
+    elif role == "witch":
+        w = ctx.get("witch") or {}
+        lines.append(f"解药：{'可用' if w.get('antidote') else '已使用'}；毒药：{'可用' if w.get('poison') else '已使用'}")
+        seen = w.get("seen") or []
+        if seen:
+            lines.append("你夜里看到被狼人袭击的玩家：" + "；".join(
+                f"第{s['round']}晚 {s['seat']}号 {s['name']}" for s in seen))
+    if not lines:
+        lines.append("你没有任何额外信息，只能依靠公开发言和票型判断。")
+    return lines
+
+
+def _summary_lines(ctx) -> list[str]:
+    s = ctx.get("summary") or {}
+    claims = s.get("seer_claims") or []
+    accused = s.get("wolf_accused") or []
+    out = ["自称预言家的玩家：" + ("、".join(f"{x}号" for x in claims) if claims else "暂无人")]
+    out.append("被查杀的玩家：" + ("、".join(f"{x}号" for x in accused) if accused else "暂无"))
+    mentions = sorted((s.get("mentions") or {}).items(), key=lambda kv: -kv[1])[:3]
+    if mentions:
+        out.append("被点名最多的玩家：" + "、".join(f"{k}号（{v}次）" for k, v in mentions))
+    return out
+
+
+def build_system(ctx) -> str:
+    me = ctx["me"]
+    return (
+        f"你是「{me['name']}」，{me['age']}岁{me['gender']}，{me['job']}。{me['persona']}\n"
+        f"说话风格：{me['style']}\n"
+        f"{COMMON_RULES}\n"
+        "请全程保持角色人设，用第一人称口语中文发言，不要提及 AI、模型、提示词或系统。"
+    )
+
+
+def build_context(ctx) -> str:
+    me = ctx["me"]
+    role = me["role"]
+    public_log = ctx.get("log") or []
+    shown = public_log[-90:]
+    parts = [
+        f"【你的座位】{me['seat']}号 {me['name']}",
+        f"【你的身份】{ROLES[role]['name']}：{ROLE_PROMPT[role]}",
+        "【你的私有信息】\n" + "\n".join("- " + x for x in _private_lines(ctx)),
+        "【存活玩家】" + _alive_line(ctx),
+        "【已出局玩家】" + _dead_line(ctx),
+        "【局势摘要】\n" + "\n".join("- " + x for x in _summary_lines(ctx)),
+        "【公开发言与事件记录】\n" + ("\n".join(shown) if shown else "（暂无）"),
+    ]
+    return "\n\n".join(parts)
+
+
+def clean_speech(text: str, max_chars: int = MAX_SPEECH_CHARS) -> str:
+    """去掉模型常见的格式噪声：代码块、前缀、引号、动作描写、换行。"""
+    if not isinstance(text, str):
+        return ""
+    t = text.strip()
+    t = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", t).strip()
+    # 去掉开头的「3号 周屿：」「【发言】」等
+    t = re.sub(r"^(?:【[^】]{1,12}】\s*)", "", t)
+    t = re.sub(r"^\**\s*\d+\s*号(?:\s*[\u4e00-\u9fa5A-Za-z]{1,6})?\s*[:：]\s*", "", t)
+    t = re.sub(r"^\**\s*[\u4e00-\u9fa5]{1,6}\s*[:：]\s*(?=.{8,})", "", t)
+    t = t.strip().strip('"“”「」『』\'')
+    t = re.sub(r"[（(][^（）()]{1,24}[）)]", "", t)  # 去掉括号动作描写
+    t = re.sub(r"\*\*", "", t)
+    t = re.sub(r"\s*\n+\s*", " ", t).strip()
+    if len(t) > max_chars:
+        cut = t[:max_chars]
+        m = re.search(r"[。！？!?][^。！？!?]*$", cut)
+        t = cut[: m.start() + 1] if m and m.start() > max_chars * 0.5 else cut.rstrip("，、, ") + "…"
+    return t.strip()
+
+
+def parse_json(text: str) -> dict | None:
+    if not isinstance(text, str):
+        return None
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    start, end = t.find("{"), t.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    raw = t[start:end + 1]
+    raw = re.sub(r",\s*([}\]])", r"\1", raw)
+    try:
+        obj = json.loads(raw)
+        return obj if isinstance(obj, dict) else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _seat_or_none(value, candidates) -> int | None:
+    try:
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, str):
+            m = re.search(r"\d+", value)
+            value = int(m.group()) if m else None
+        value = int(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value in candidates else None
+
+
+def _bool(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "1", "yes", "是", "用", "使用")
+    return False
+
+
+class LocalAI:
+    """AI 玩家的大脑。llm=None 或请求失败时退化为启发式（stub 模式用于测试）。"""
+
+    def __init__(self, llm=None, rng: random.Random | None = None):
+        self.llm = llm
+        self.rng = rng or random.Random(20261222)
+
+    # ---------- 通用调用 ----------
+    def _chat(self, ctx, task: str, system_extra: str = "", temperature: float = 0.85,
+              max_tokens: int = 320) -> str | None:
+        if self.llm is None:
+            return None
+        messages = [
+            {"role": "system", "content": build_system(ctx) + (("\n" + system_extra) if system_extra else "")},
+            {"role": "user", "content": build_context(ctx) + "\n\n" + task},
+        ]
+        try:
+            return self.llm.complete(messages, temperature=temperature, max_tokens=max_tokens)
+        except LLMError as exc:
+            LOG.warning("LLM 失败，使用启发式：%s", exc)
+            return None
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning("LLM 异常，使用启发式：%s", exc)
+            return None
+
+    # ---------- 发言 ----------
+    def speak(self, ctx, kind: str = "speech") -> str:
+        task_map = {
+            "speech": (
+                f"现在是第{ctx['round']}天白天发言，轮到你（{ctx['me']['seat']}号）发言。"
+                "请结合前面玩家的发言、票型与你的身份信息，分析局势、表明怀疑对象或为自己辩护。"
+            ),
+            "pk": (
+                f"现在是第{ctx['round']}天平票 PK 阶段，轮到你（{ctx['me']['seat']}号）做 PK 发言。"
+                "请用简短有力的话争取其他玩家的支持，说明为什么不该投你、该投谁。"
+            ),
+            "last_words": (
+                f"你（{ctx['me']['seat']}号）已经出局，现在发表遗言。"
+                "可以公布身份、给出你的判断或留给好人关键信息。"
+            ),
+            "hunter_shot": (
+                f"你（{ctx['me']['seat']}号）是猎人，已经出局。开枪前说一句简短的宣言，表明身份与开枪理由。"
+            ),
+        }
+        limits = {"speech": (70, 150), "pk": (50, 100), "last_words": (50, 120), "hunter_shot": (20, 60)}
+        lo, hi = limits.get(kind, (70, 150))
+        task = (
+            task_map.get(kind, task_map["speech"]) + "\n"
+            f"请直接输出你这次要说的台词：只输出台词本身，不要加“X号：”前缀、引号、括号动作或舞台说明；"
+            f"字数 {lo}～{hi} 字，口语化、有信息量，尽量点名具体号位；符合你的身份立场与性格，不要复读别人。"
+        )
+        raw = self._chat(ctx, task)
+        text = clean_speech(raw or "")
+        if len(text) < 8:
+            text = self._fallback_speech(ctx, kind)
+        return text
+
+    def wolf_chat(self, ctx, candidates: list[int]) -> dict:
+        cand_text = "、".join(f"{s}号" for s in candidates)
+        task = (
+            f"现在是第{ctx['round']}夜狼人行动前的密聊，只有狼队友能听到。候选袭击目标：{cand_text}。"
+            "请用 20～40 字说出你建议袭击谁以及理由。"
+            '只输出一个 JSON 对象，格式：{"target": 座位号, "line": "密聊内容"}，不要多余文字。'
+        )
+        raw = self._chat(ctx, task, temperature=0.8, max_tokens=160)
+        obj = parse_json(raw or "") or {}
+        target = _seat_or_none(obj.get("target"), candidates)
+        line = clean_speech(str(obj.get("line") or ""), 80)
+        if target is None:
+            target = self._fallback_wolf_kill(ctx, candidates)
+            line = line or f"我建议今晚刀 {target} 号，先把这个点处理掉。"
+        return {"target": target, "line": line}
+
+    def _fallback_speech(self, ctx, kind: str) -> str:
+        me = ctx["me"]
+        seat = me["seat"]
+        role = me["role"]
+        alive_other = [p for p in ctx["alive"] if p["seat"] != seat]
+        mates = {m["seat"] for m in ctx.get("teammates") or []}
+        summary = ctx.get("summary") or {}
+        claims = summary.get("seer_claims") or []
+        accused = summary.get("wolf_accused") or []
+        mentions = summary.get("mentions") or {}
+
+        def pick_target(avoid_mates: bool = False) -> int | None:
+            pool = [p["seat"] for p in alive_other if not (avoid_mates and p["seat"] in mates)]
+            if not pool:
+                return None
+            if role == "wolf":
+                threats = [c for c in pool if c in claims]
+                if threats:
+                    return threats[0]
+            if role == "seer":
+                checks = ctx.get("seer_checks") or []
+                wolves = [c["target"] for c in checks if c["wolf"] and c["target"] in pool]
+                if wolves:
+                    return wolves[0]
+            scored = sorted(pool, key=lambda s: (-mentions.get(s, 0), s))
+            return scored[0] if scored else self.rng.choice(pool)
+
+        target = pick_target(avoid_mates=(role == "wolf"))
+
+        if kind == "hunter_shot":
+            return f"我是猎人，这一枪带走 {target} 号，别让他再搅混水了。"
+        if kind == "last_words":
+            if role == "seer":
+                checks = ctx.get("seer_checks") or []
+                if checks:
+                    c = checks[-1]
+                    return f"我是预言家，我的最后一条信息：{c['target']}号 {c['name']} 是{'狼人' if c['wolf'] else '好人'}，好人照着信息走。"
+            return f"我是 {seat} 号，好人先走一步。我最后留一句：{target}号 发言最不对劲，你们重点盯他。"
+        if kind == "pk":
+            if role == "wolf":
+                return f"我是 {seat} 号好人，今天被推上来我不服。{target}号 比我更像狼，你们该投 {target} 号。"
+            return f"我是 {seat} 号好人，被投上来我也不慌。{target}号 的发言前后矛盾，PK 票请投 {target} 号。"
+        # speech
+        if role == "seer" and ctx.get("seer_checks"):
+            c = ctx["seer_checks"][-1]
+            if c["wolf"]:
+                return f"我是预言家。第{c['round']}晚我查验了 {c['target']} 号 {c['name']}，是狼人。好人请跟我走，今天全票出 {c['target']} 号。"
+            return f"我是预言家。第{c['round']}晚我查验了 {c['target']} 号 {c['name']}，是好人。{c['target']}号 可以放进好人坑，大家先听我报信息。"
+        if role == "wolf":
+            mate = next((m for m in mates if m in mentions and mentions.get(m, 0) > 0), None)
+            if mate is not None and target is not None and target != mate:
+                return (f"我是 {seat} 号，好人。{mate}号 被大家盯得有点紧，但我听完觉得他像好人；"
+                        f"反倒是 {target}号 一直在顺水推舟，我觉得他更像狼，先记 {target} 号一笔。")
+            return (f"我是 {seat} 号，好人。听到现在，{target}号 的发言一直在带节奏、逻辑也站不住，"
+                    f"我把他放进狼坑，今天可以先看 {target} 号。")
+        if role == "hunter":
+            return (f"我是 {seat} 号，好人。先别把我和狼混在一起，我手上有牌。"
+                    f"我觉得 {target}号 发言有问题，今天先盯他。")
+        if role == "witch":
+            return (f"我是 {seat} 号，好人。我注意到 {target}号 一直在带节奏，"
+                    f"但今天信息还不够，我先把票留着，听完预言家的信息再定。")
+        return (f"我是 {seat} 号，好人。综合前面的发言，我觉得 {target}号 有点问题，"
+                f"他说话一直在回避重点，我先把他放进狼坑，后面看看有没有人对跳预言家。")
+
+    # ---------- 决策 ----------
+    def decide_vote(self, ctx, candidates: list[int]) -> dict:
+        cand_text = "、".join(f"{s}号" for s in candidates) or "无"
+        task = (
+            f"现在是第{ctx['round']}天投票阶段，请选择你要投票放逐的玩家。当前可投：{cand_text}。"
+            "你可以投给其中一人，也可以弃票（vote 填 null）。"
+            '只输出一个 JSON 对象：{"vote": 座位号或null, "reason": "不超过15字的理由"}，不要多余文字。'
+        )
+        raw = self._chat(ctx, task, temperature=0.55, max_tokens=120)
+        obj = parse_json(raw or "") or {}
+        vote = _seat_or_none(obj.get("vote"), candidates)
+        if "vote" in obj and (obj.get("vote") is None or vote is not None):
+            return {"vote": vote, "reason": str(obj.get("reason") or "")[:30]}
+        return {"vote": self._fallback_vote(ctx, candidates), "reason": "启发式判断"}
+
+    def decide_wolf_kill(self, ctx, candidates: list[int]) -> dict:
+        cand_text = "、".join(f"{s}号" for s in candidates) or "无"
+        task = (
+            f"现在是第{ctx['round']}夜狼人行动，请和队友一起选定今晚要袭击的玩家。候选：{cand_text}。"
+            '只输出一个 JSON 对象：{"target": 座位号, "reason": "不超过15字的理由"}，不要多余文字。'
+        )
+        raw = self._chat(ctx, task, temperature=0.6, max_tokens=120)
+        obj = parse_json(raw or "") or {}
+        target = _seat_or_none(obj.get("target"), candidates)
+        if target is None:
+            target = self._fallback_wolf_kill(ctx, candidates)
+        return {"target": target, "reason": str(obj.get("reason") or "")[:30]}
+
+    def _fallback_wolf_kill(self, ctx, candidates: list[int]) -> int:
+        summary = ctx.get("summary") or {}
+        claims = summary.get("seer_claims") or []
+        mentions = summary.get("mentions") or {}
+        for c in claims:
+            if c in candidates:
+                return c
+        scored = sorted(candidates, key=lambda s: (-mentions.get(s, 0), s))
+        return scored[0] if scored else self.rng.choice(candidates)
+
+    def decide_seer_check(self, ctx, candidates: list[int], checked: list[int]) -> dict:
+        cand_text = "、".join(f"{s}号" for s in candidates) or "无"
+        checked_text = "、".join(f"{s}号" for s in checked) or "无"
+        task = (
+            f"现在是第{ctx['round']}夜预言家行动。请选择一名玩家查验。可查验：{cand_text}；之前已查过：{checked_text}。"
+            '只输出一个 JSON 对象：{"target": 座位号, "reason": "不超过15字的理由"}，不要多余文字。'
+        )
+        raw = self._chat(ctx, task, temperature=0.5, max_tokens=100)
+        obj = parse_json(raw or "") or {}
+        target = _seat_or_none(obj.get("target"), candidates)
+        if target is None:
+            pool = [s for s in candidates if s not in checked] or candidates
+            target = self.rng.choice(pool)
+        return {"target": target, "reason": str(obj.get("reason") or "")[:30]}
+
+    def decide_witch(self, ctx, victim: int | None, can_save: bool, can_poison: bool,
+                     candidates: list[int]) -> dict:
+        if victim is None:
+            victim_text = "你今晚看不到刀口（解药已使用），无人可救。"
+        else:
+            victim_text = f"今晚被狼人袭击的是 {victim} 号。"
+        cand_text = "、".join(f"{s}号" for s in candidates) or "无"
+        task = (
+            f"现在是第{ctx['round']}夜女巫行动。{victim_text}"
+            f"解药：{'可以使用' if can_save else '不能使用'}；毒药：{'可以使用' if can_poison else '不能使用'}。"
+            f"毒药候选：{cand_text}。注意：每晚最多使用一瓶药，解药和毒药不能同一晚使用。"
+            '只输出一个 JSON 对象：{"save": true或false, "poison": 座位号或null, "reason": "不超过15字的理由"}，不要多余文字。'
+        )
+        raw = self._chat(ctx, task, temperature=0.45, max_tokens=120)
+        obj = parse_json(raw or "")
+        if obj is not None:
+            save = _bool(obj.get("save")) and can_save
+            poison = _seat_or_none(obj.get("poison"), candidates) if can_poison else None
+            if save and poison is not None:
+                poison = None  # 每晚最多一瓶：优先保留解药
+            if not can_poison:
+                poison = None
+            return {"save": save, "poison": poison, "reason": str(obj.get("reason") or "")[:30]}
+        # 启发式
+        save = bool(can_save and victim is not None and (victim == ctx["me"]["seat"] or ctx["round"] == 1))
+        poison = None
+        if can_poison and not save and ctx["round"] >= 2:
+            summary = ctx.get("summary") or {}
+            accused = [s for s in summary.get("wolf_accused") or [] if s in candidates]
+            if accused:
+                poison = accused[0]
+        return {"save": save, "poison": poison, "reason": "启发式判断"}
+
+    def choose_hunter(self, ctx, candidates: list[int]) -> dict:
+        cand_text = "、".join(f"{s}号" for s in candidates) or "无"
+        task = (
+            f"你是猎人，已经出局，可以选择开枪带走一名存活玩家（也可以不开枪）。候选：{cand_text}。"
+            '只输出一个 JSON 对象：{"target": 座位号或null, "words": "开枪宣言，30字以内"}，不要多余文字。'
+        )
+        raw = self._chat(ctx, task, temperature=0.6, max_tokens=140)
+        obj = parse_json(raw or "") or {}
+        target = _seat_or_none(obj.get("target"), candidates)
+        words = clean_speech(str(obj.get("words") or ""), 60)
+        if target is None and obj.get("target") is None and "target" in obj:
+            return {"target": None, "words": words or "我选择不开枪，好人加油。"}
+        if target is None:
+            summary = ctx.get("summary") or {}
+            mentions = summary.get("mentions") or {}
+            pool = candidates
+            if pool:
+                target = sorted(pool, key=lambda s: (-mentions.get(s, 0), s))[0]
+        words = words or f"我是猎人，这一枪带走 {target} 号。"
+        return {"target": target, "words": words}
+
+    def _fallback_vote(self, ctx, candidates: list[int]) -> int | None:
+        if not candidates:
+            return None
+        me = ctx["me"]
+        role = me["role"]
+        mates = {m["seat"] for m in ctx.get("teammates") or []}
+        summary = ctx.get("summary") or {}
+        claims = summary.get("seer_claims") or []
+        accused = summary.get("wolf_accused") or []
+        mentions = summary.get("mentions") or {}
+        if role == "seer":
+            checks = ctx.get("seer_checks") or []
+            for c in after(checks):
+                if c.get("wolf") and c["target"] in candidates:
+                    return c["target"]
+        if role == "wolf":
+            targets = [s for s in candidates if s not in mates]
+            if not targets:
+                return None
+            for c in claims:
+                if c in targets:
+                    return c
+            return sorted(targets, key=lambda s: (-mentions.get(s, 0), s))[0]
+        # 好人
+        pool = [s for s in candidates if s not in mates]
+        for a in accused:
+            if a in pool:
+                return a
+        claims_good = [c for c in claims if c in pool]
+        if len(claims_good) >= 2:
+            return sorted(claims_good, key=lambda s: mentions.get(s, 0))[0]
+        if pool:
+            return sorted(pool, key=lambda s: (-mentions.get(s, 0), s))[0]
+        return None
+
+
+def after(checks: list[dict]) -> list[dict]:
+    return list(reversed(checks))
