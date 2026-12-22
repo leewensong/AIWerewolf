@@ -17,24 +17,25 @@
         <div class="brand-mark">狼</div>
         <div class="lobby-title">
           <h1>AI 狼人杀</h1>
-          <p>1 名玩家 + 8 名 AI 玩家 · RealFaceXG 实时数字人 · 9 人局「预女猎」</p>
+          <p id="lobby-sub">1 名玩家 + AI 玩家 · RealFaceXG 实时数字人 · 多版型可选</p>
         </div>
         <button class="ghost-btn" id="btn-rules-lobby">规则说明</button>
       </header>
 
       <div class="lobby-banner">
         <div class="banner-left">
-          <p class="eyebrow">9 人局 · 三神三狼三民</p>
-          <p class="banner-text">选一个属于你的形象入座。其余 8 个席位由系统从剩余角色中均衡抽取 AI 玩家——他们会用自己的性格、声线和实时口型，与你试探、辩论、投票。</p>
-          <div class="chip-row">
-            <span class="chip">预言家 · 每晚查验</span>
-            <span class="chip">女巫 · 解药 / 毒药</span>
-            <span class="chip">猎人 · 出局开枪</span>
-            <span class="chip">屠边胜负</span>
-          </div>
+          <p class="eyebrow" id="lobby-eyebrow">9 人局 · 三神三狼三民</p>
+          <p class="banner-text" id="lobby-blurb">选一个属于你的形象入座。其余席位由系统从剩余角色中均衡抽取 AI 玩家——他们会用自己的性格、声线和实时口型，与你试探、辩论、投票。</p>
+          <div class="chip-row" id="lobby-chips"></div>
         </div>
         <div class="services" id="lobby-services"></div>
       </div>
+
+      <div class="grid-head board-head">
+        <h2>选择版型</h2>
+        <span id="board-count">支持 9 / 10 / 12 人局，未来持续扩展</span>
+      </div>
+      <div class="board-row" id="board-row"></div>
 
       <div class="grid-head">
         <h2>选择你的形象</h2>
@@ -58,6 +59,7 @@
       <div class="phase-pill" id="phase-label">准备中…</div>
       <div class="top-right">
         <button class="icon-btn" id="btn-sound">🔊 声音</button>
+        <button class="icon-btn" id="btn-review" hidden>📜 复盘</button>
         <button class="icon-btn" id="btn-rules">规则</button>
         <button class="icon-btn" id="btn-leave">离开牌桌</button>
       </div>
@@ -116,7 +118,16 @@
       <p class="eyebrow" id="end-eyebrow">GAME OVER</p>
       <h2 id="end-title">好人阵营胜利</h2>
       <p class="end-reason" id="end-reason"></p>
-      <div class="end-roles" id="end-roles"></div>
+      <div class="end-tabs" id="end-tabs">
+        <button type="button" class="end-tab active" data-tab="roles">身份结算</button>
+        <button type="button" class="end-tab" data-tab="review">本局复盘</button>
+      </div>
+      <div class="end-panel" id="end-panel-roles">
+        <div class="end-roles" id="end-roles"></div>
+      </div>
+      <div class="end-panel" id="end-panel-review" hidden>
+        <div class="end-review" id="end-review"></div>
+      </div>
       <div class="end-actions">
         <button class="primary-btn" id="btn-again">再来一局</button>
         <button class="ghost-btn" id="btn-view-table">查看牌桌</button>
@@ -128,7 +139,7 @@
   <div class="overlay" id="modal-rules" hidden>
     <div class="rules-card">
       <div class="rules-head">
-        <h2>9 人局规则 · 预女猎</h2>
+        <h2 id="rules-title">规则说明</h2>
         <button class="icon-btn" id="btn-rules-close">关闭</button>
       </div>
       <pre id="rules-text"></pre>

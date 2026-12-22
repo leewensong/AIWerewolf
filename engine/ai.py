@@ -11,16 +11,20 @@ import logging
 import random
 import re
 
+from . import rules
 from .rules import MAX_SPEECH_CHARS, ROLES
 from .llm import LLMError
 
 LOG = logging.getLogger(__name__)
 
 ROLE_PROMPT = {
-    "wolf": "狼人。每晚你和狼队友共同选择一名玩家袭击；白天要隐藏身份，可以悍跳预言家或带节奏。",
+    "wolf": "狼人。每晚你和狼队友共同选择一名玩家袭击（也可以自刀，但风险很高）；白天要隐藏身份，可以悍跳预言家或带节奏。",
+    "wolfking": "狼王（狼人阵营）。每晚参与狼队行动；白天要隐藏身份；当你被投票放逐或被猎人开枪带走时，可以开枪带走一名存活玩家（被毒杀或被狼人袭击时不能开枪）。",
     "seer": "预言家。每晚你可以查验一名玩家是「狼人」还是「好人」。",
     "witch": "女巫。你有一瓶解药和一瓶毒药，每晚最多用一瓶；仅首夜可以自救；解药未使用时每晚能看到被狼人击杀的玩家。",
     "hunter": "猎人。你被狼人击杀或被投票放逐时可以开枪带走一名存活玩家；被女巫毒杀不能开枪。",
+    "guard": "守卫。每晚你可以守护一名存活玩家（可守自己、可空守），不能连续两晚守护同一人；被守护者不会被狼人袭击出局，但同守同救（与女巫解药同时保护同一人）该玩家依然出局；守护挡不住毒药。",
+    "idiot": "白痴。被投票放逐时你会翻开身份牌免于出局并留在场上，但从此失去投票权；被狼人袭击或被毒杀时正常出局。",
     "villager": "平民。没有夜间技能，只能依靠发言与投票找出狼人。",
 }
 
@@ -76,7 +80,7 @@ def _private_lines(ctx) -> list[str]:
     me = ctx["me"]
     role = me["role"]
     lines: list[str] = []
-    if role == "wolf":
+    if rules.is_wolf(role):
         mates = ctx.get("teammates") or []
         if mates:
             lines.append("狼队友：" + "、".join(
@@ -98,6 +102,14 @@ def _private_lines(ctx) -> list[str]:
         if seen:
             lines.append("你夜里看到被狼人袭击的玩家：" + "；".join(
                 f"第{s['round']}晚 {s['seat']}号 {s['name']}" for s in seen))
+    elif role == "guard":
+        g = ctx.get("guard") or {}
+        last = g.get("last")
+        if last:
+            last_p = next((p for p in ctx.get("alive", []) if p["seat"] == last), None)
+            lines.append(f"你上一夜守护的是 {last}号" + (f" {last_p['name']}" if last_p else "") + "，今夜不能再守他。")
+        else:
+            lines.append("你上一夜没有守护任何人（或空守），今夜可以守护任意存活玩家。")
     if not lines:
         lines.append("你没有任何额外信息，只能依靠公开发言和票型判断。")
     return lines
@@ -120,7 +132,7 @@ def build_system(ctx) -> str:
     return (
         f"你是「{me['name']}」，{me['age']}岁{me['gender']}，{me['job']}。{me['persona']}\n"
         f"说话风格：{me['style']}\n"
-        f"{COMMON_RULES}\n"
+        f"{ctx.get('board_line') or COMMON_RULES}\n"
         "请全程保持角色人设，用第一人称口语中文发言，不要提及 AI、模型、提示词或系统。"
     )
 
@@ -155,7 +167,12 @@ def clean_speech(text: str, max_chars: int = MAX_SPEECH_CHARS) -> str:
     t = t.strip().strip('"“”「」『』\'')
     t = re.sub(r"[（(][^（）()]{1,24}[）)]", "", t)  # 去掉括号动作描写
     t = re.sub(r"\*\*", "", t)
+    # 列表/箭头等格式符号：TTS 读到 OOD 字符会退化念成杂音，这里统一清洗成正常口语标点
+    t = re.sub(r"(?m)^\s*(?:[-*•·▪◦]+\s*|\d+\s*[.、)）]\s*)", "", t)
+    t = re.sub(r"\s*(?:→|->|=>|➡|⇒)\s*", "，", t)
+    t = re.sub(r"[`~#>|^*_\[\]{}<>]", "", t)
     t = re.sub(r"\s*\n+\s*", " ", t).strip()
+    t = re.sub(r"，\s*，+", "，", t)
     if len(t) > max_chars:
         cut = t[:max_chars]
         m = re.search(r"[。！？!?][^。！？!?]*$", cut)
@@ -261,8 +278,16 @@ class LocalAI:
 
     def wolf_chat(self, ctx, candidates: list[int]) -> dict:
         cand_text = "、".join(f"{s}号" for s in candidates)
+        mates = {m["seat"] for m in ctx.get("teammates") or []} | {ctx["me"]["seat"]}
+        mate_cands = [s for s in candidates if s in mates]
+        self_kill_note = (
+            "候选里包含你的狼队友或你自己：也可以提议自刀（刀狼队友或刀自己）来骗女巫解药、做高身份，"
+            "但风险很高，通常只在有把握时才提。若提议自刀，请在 line 里说明理由。"
+            if mate_cands and rules.ALLOW_WOLF_SELF_KILL else "只能从非狼人玩家里选。"
+        )
         task = (
             f"现在是第{ctx['round']}夜狼人行动前的密聊，只有狼队友能听到。候选袭击目标：{cand_text}。"
+            f"{self_kill_note}"
             "请用 20～40 字说出你建议袭击谁以及理由。"
             '只输出一个 JSON 对象，格式：{"target": 座位号, "line": "密聊内容"}，不要多余文字。'
         )
@@ -279,6 +304,7 @@ class LocalAI:
         me = ctx["me"]
         seat = me["seat"]
         role = me["role"]
+        wolf_side = rules.is_wolf(role)
         alive_other = [p for p in ctx["alive"] if p["seat"] != seat]
         mates = {m["seat"] for m in ctx.get("teammates") or []}
         summary = ctx.get("summary") or {}
@@ -290,7 +316,7 @@ class LocalAI:
             pool = [p["seat"] for p in alive_other if not (avoid_mates and p["seat"] in mates)]
             if not pool:
                 return None
-            if role == "wolf":
+            if wolf_side:
                 threats = [c for c in pool if c in claims]
                 if threats:
                     return threats[0]
@@ -302,7 +328,7 @@ class LocalAI:
             scored = sorted(pool, key=lambda s: (-mentions.get(s, 0), s))
             return scored[0] if scored else self.rng.choice(pool)
 
-        target = pick_target(avoid_mates=(role == "wolf"))
+        target = pick_target(avoid_mates=wolf_side)
 
         if kind == "hunter_shot":
             return f"我是猎人，这一枪带走 {target} 号，别让他再搅混水了。"
@@ -314,7 +340,7 @@ class LocalAI:
                     return f"我是预言家，我的最后一条信息：{c['target']}号 {c['name']} 是{'狼人' if c['wolf'] else '好人'}，好人照着信息走。"
             return f"我是 {seat} 号，好人先走一步。我最后留一句：{target}号 发言最不对劲，你们重点盯他。"
         if kind == "pk":
-            if role == "wolf":
+            if wolf_side:
                 return f"我是 {seat} 号好人，今天被推上来我不服。{target}号 比我更像狼，你们该投 {target} 号。"
             return f"我是 {seat} 号好人，被投上来我也不慌。{target}号 的发言前后矛盾，PK 票请投 {target} 号。"
         # speech
@@ -323,7 +349,7 @@ class LocalAI:
             if c["wolf"]:
                 return f"我是预言家。第{c['round']}晚我查验了 {c['target']} 号 {c['name']}，是狼人。好人请跟我走，今天全票出 {c['target']} 号。"
             return f"我是预言家。第{c['round']}晚我查验了 {c['target']} 号 {c['name']}，是好人。{c['target']}号 可以放进好人坑，大家先听我报信息。"
-        if role == "wolf":
+        if wolf_side:
             mate = next((m for m in mates if m in mentions and mentions.get(m, 0) > 0), None)
             if mate is not None and target is not None and target != mate:
                 return (f"我是 {seat} 号，好人。{mate}号 被大家盯得有点紧，但我听完觉得他像好人；"
@@ -333,6 +359,9 @@ class LocalAI:
         if role == "hunter":
             return (f"我是 {seat} 号，好人。先别把我和狼混在一起，我手上有牌。"
                     f"我觉得 {target}号 发言有问题，今天先盯他。")
+        if role == "guard":
+            return (f"我是 {seat} 号，好人。我夜里会守我觉得像神的人，白天先看发言。"
+                    f"我觉得 {target}号 问题不小，先把他放进狼坑观察。")
         if role == "witch":
             return (f"我是 {seat} 号，好人。我注意到 {target}号 一直在带节奏，"
                     f"但今天信息还不够，我先把票留着，听完预言家的信息再定。")
@@ -371,11 +400,13 @@ class LocalAI:
         summary = ctx.get("summary") or {}
         claims = summary.get("seer_claims") or []
         mentions = summary.get("mentions") or {}
+        mates = {m["seat"] for m in ctx.get("teammates") or []} | {ctx["me"]["seat"]}
+        pool = [s for s in candidates if s not in mates] or list(candidates)
         for c in claims:
-            if c in candidates:
+            if c in pool:
                 return c
-        scored = sorted(candidates, key=lambda s: (-mentions.get(s, 0), s))
-        return scored[0] if scored else self.rng.choice(candidates)
+        scored = sorted(pool, key=lambda s: (-mentions.get(s, 0), s))
+        return scored[0] if scored else self.rng.choice(pool)
 
     def decide_seer_check(self, ctx, candidates: list[int], checked: list[int]) -> dict:
         cand_text = "、".join(f"{s}号" for s in candidates) or "无"
@@ -391,6 +422,30 @@ class LocalAI:
             pool = [s for s in candidates if s not in checked] or candidates
             target = self.rng.choice(pool)
         return {"target": target, "reason": str(obj.get("reason") or "")[:30]}
+
+    def decide_guard(self, ctx, candidates: list[int], last: int | None = None) -> dict:
+        cand_text = "、".join(f"{s}号" for s in candidates) or "无"
+        last_text = f"上一夜你守护了 {last} 号，今夜不能再守他。" if last else "上一夜你没有守护任何人。"
+        task = (
+            f"现在是第{ctx['round']}夜守卫行动。{last_text}"
+            f"请选择今晚要守护的玩家（也可以空守，target 填 null）。可守护：{cand_text}。"
+            "被守护的玩家不会被狼人袭击出局；若和女巫解药守救同一人（同守同救）该玩家会出局。"
+            '只输出一个 JSON 对象：{"target": 座位号或null, "reason": "不超过15字的理由"}，不要多余文字。'
+        )
+        raw = self._chat(ctx, task, temperature=0.5, max_tokens=110)
+        obj = parse_json(raw or "")
+        if obj is not None:
+            if obj.get("target") is None:
+                return {"target": None, "reason": str(obj.get("reason") or "")[:30] or "空守"}
+            target = _seat_or_none(obj.get("target"), candidates)
+            if target is not None:
+                return {"target": target, "reason": str(obj.get("reason") or "")[:30]}
+        if not candidates:
+            return {"target": None, "reason": "无人可守"}
+        # 启发式：优先守自己（若可守），否则随机
+        me_seat = ctx["me"]["seat"]
+        target = me_seat if me_seat in candidates else self.rng.choice(candidates)
+        return {"target": target, "reason": "启发式判断"}
 
     def decide_witch(self, ctx, victim: int | None, can_save: bool, can_poison: bool,
                      candidates: list[int]) -> dict:
@@ -427,8 +482,9 @@ class LocalAI:
 
     def choose_hunter(self, ctx, candidates: list[int]) -> dict:
         cand_text = "、".join(f"{s}号" for s in candidates) or "无"
+        role_name = ctx["me"].get("role_name") or "猎人"
         task = (
-            f"你是猎人，已经出局，可以选择开枪带走一名存活玩家（也可以不开枪）。候选：{cand_text}。"
+            f"你是{role_name}，已经出局，可以选择开枪带走一名存活玩家（也可以不开枪）。候选：{cand_text}。"
             '只输出一个 JSON 对象：{"target": 座位号或null, "words": "开枪宣言，30字以内"}，不要多余文字。'
         )
         raw = self._chat(ctx, task, temperature=0.6, max_tokens=140)
@@ -443,7 +499,7 @@ class LocalAI:
             pool = candidates
             if pool:
                 target = sorted(pool, key=lambda s: (-mentions.get(s, 0), s))[0]
-        words = words or f"我是猎人，这一枪带走 {target} 号。"
+        words = words or f"我是{role_name}，这一枪带走 {target} 号。"
         return {"target": target, "words": words}
 
     def _fallback_vote(self, ctx, candidates: list[int]) -> int | None:
@@ -451,6 +507,7 @@ class LocalAI:
             return None
         me = ctx["me"]
         role = me["role"]
+        wolf_side = rules.is_wolf(role)
         mates = {m["seat"] for m in ctx.get("teammates") or []}
         summary = ctx.get("summary") or {}
         claims = summary.get("seer_claims") or []
@@ -461,7 +518,7 @@ class LocalAI:
             for c in after(checks):
                 if c.get("wolf") and c["target"] in candidates:
                     return c["target"]
-        if role == "wolf":
+        if wolf_side:
             targets = [s for s in candidates if s not in mates]
             if not targets:
                 return None

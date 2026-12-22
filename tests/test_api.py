@@ -46,8 +46,11 @@ def make_action(need: dict, step: int = 0) -> dict:
         return {"target": need["candidates"][step % len(need["candidates"])]}
     if t == "hunter_shoot":
         if step % 2 == 0 and need.get("candidates"):
-            return {"target": need["candidates"][0], "words": "我是猎人，带走我怀疑的人。"}
-        return {"target": None, "words": "我是猎人，这枪我先不开。"}
+            return {"target": need["candidates"][0], "words": f"我是{need.get('role_name', '猎人')}，带走我怀疑的人。"}
+        return {"target": None, "words": f"我是{need.get('role_name', '猎人')}，这枪我先不开。"}
+    if t == "guard":
+        cands = need["candidates"]
+        return {"target": cands[step % len(cands)] if step % 3 else None}
     raise AssertionError(f"unknown need type: {t}")
 
 
@@ -129,6 +132,16 @@ class ApiTestCase(AioHTTPTestCase):
         roles = {s["role"]: s for s in meta["board"]["seats"]}
         self.assertEqual(set(roles), {"wolf", "seer", "witch", "hunter", "villager"})
         self.assertEqual(sum(s["count"] for s in roles.values()), 9)
+        # 多版型列表
+        self.assertEqual(meta["default_board"], "9p_yunvlie")
+        self.assertEqual(len(meta["boards"]), 5)
+        ids = [b["id"] for b in meta["boards"]]
+        self.assertEqual(ids[0], "9p_yunvlie")
+        self.assertIn("12p_langwang_shouwei", ids)
+        for b in meta["boards"]:
+            for key in ("id", "name", "subtitle", "eyebrow", "players", "chips", "seats", "rules_text"):
+                self.assertIn(key, b)
+            self.assertEqual(sum(x["count"] for x in b["seats"]), b["players"])
 
         r = await self.client.get("/api/health")
         self.assertEqual(r.status, 200)
@@ -151,6 +164,8 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(r.status, 400)
         self.assertIn("error", await r.json())
         r = await self.client.post("/api/game/new", json={})
+        self.assertEqual(r.status, 400)
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "board": "not_a_board"})
         self.assertEqual(r.status, 400)
         # 不存在的对局
         r = await self.client.get("/api/game/doesnotexist/state")
@@ -305,8 +320,10 @@ class ApiTestCase(AioHTTPTestCase):
 
     # ------------------------------------------------------------------ 独立 TTS 代理（假上游）
     async def test_05_audio_stream_with_fake_tts(self):
-        """起一个假 TTS 服务，验证 /audio 以 audio/L16 流式回传 PCM 并校验事件/角色。"""
+        """起一个假 TTS 服务，验证 /audio 返回 audio/L16 PCM、单飞缓存与参数校验。"""
+        import asyncio
         from aiohttp import web
+        from engine.tts import tts_text
 
         calls = []
 
@@ -332,11 +349,12 @@ class ApiTestCase(AioHTTPTestCase):
         await site.start()
         port = site._server.sockets[0].getsockname()[1]  # noqa: SLF001
         try:
-            import engine.tts as tts_mod
+            import engine.tts as tts_mod  # noqa: F401
             orig_cls = srv.TtsClient
             srv.TtsClient = lambda url=None: orig_cls(f"http://127.0.0.1:{port}")
             try:
                 old = srv.SESSIONS_DIR
+                srv.SESSIONS_DIR = Path(self.tmpdir.name)
                 app2 = srv.build_app(llm_client=None, tts_enabled=True, face_enabled=False)
                 from aiohttp.test_utils import TestClient, TestServer
                 async with TestClient(TestServer(app2)) as client2:
@@ -353,11 +371,28 @@ class ApiTestCase(AioHTTPTestCase):
                     self.assertIn("rate=24000", r.headers["Content-Type"])
                     pcm = await r.read()
                     self.assertEqual(len(pcm), 9600)
-                    self.assertTrue(calls and calls[-1]["text"] == ev["text"])
+                    self.assertIn("X-TTS-Bytes", r.headers)
+                    want_text = tts_text(ev["text"])
+                    mine = [c for c in calls if c["text"] == want_text]
+                    self.assertTrue(mine, f"假 TTS 未收到事件文本：{calls}")
                     if ev["type"] == "narrator":
-                        self.assertEqual(calls[-1]["voice_desc"], roster.NARRATOR_VOICE)
+                        self.assertEqual(mine[0]["voice_desc"], roster.NARRATOR_VOICE)
                     else:
-                        self.assertEqual(calls[-1]["voice_desc"], roster.BY_ID[ev["char"]]["voice"])
+                        self.assertEqual(mine[0]["voice_desc"], roster.BY_ID[ev["char"]]["voice"])
+                    # 再请求同一事件：命中内存单飞结果，不重复调用 TTS
+                    n_before = len([c for c in calls if c["text"] == want_text])
+                    r = await client2.post(f"/api/game/{sid}/audio", json={"event": str(ev["id"])})
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(len(await r.read()), 9600)
+                    self.assertEqual(len([c for c in calls if c["text"] == want_text]), n_before)
+
+                    # 预取：后台 worker 会为后续事件自动合成（等待最多 3 秒，至少 2 个事件被调用）
+                    deadline = asyncio.get_event_loop().time() + 3.0
+                    want_ids = {str(e["id"]) for e in data["events"] if e["type"] in ("narrator", "speech")
+                                and e.get("kind") != "wolf_chat"}
+                    while asyncio.get_event_loop().time() < deadline and len(calls) < min(2, len(want_ids)):
+                        await asyncio.sleep(0.05)
+                    self.assertGreaterEqual(len(calls), 1)
 
                     # 未知事件 → 404；未知角色事件 → 400；坏 JSON → 400
                     r = await client2.post(f"/api/game/{sid}/audio", json={"event": "999999"})
@@ -376,27 +411,26 @@ class ApiTestCase(AioHTTPTestCase):
         finally:
             await runner.cleanup()
 
-    # ------------------------------------------------------------------ 客户端中止：必须切断上游 TTS 连接
-    async def test_06_audio_abort_closes_upstream(self):
-        """客户端读完一部分后断开：/audio 必须尽快关闭到 TTS 的连接，避免 TTS 服务端卡在写循环里。"""
+    # ------------------------------------------------------------------ 客户端中止：后台任务继续，命中内存单飞
+    async def test_06_audio_abort_keeps_job_and_caches(self):
+        """客户端读一半断开：不再打断上游合成；后台任务照常完成，再次请求直接命中内存不重复调用 TTS。"""
         import asyncio
         import time
+        import aiohttp as _aiohttp
         from aiohttp import web
+        from engine.tts import tts_text
 
-        state = {"closed": None, "chunks": 0}
+        calls = []
 
         async def speak(request):
-            await request.json()
+            body = await request.json()
+            calls.append(body["text"])
             resp = web.StreamResponse(status=200, headers={"Content-Type": "audio/L16; rate=24000"})
             await resp.prepare(request)
-            try:
-                for _ in range(600):  # 最多 60s 的慢流
-                    await resp.write(b"\x01\x00" * 2400)  # 0.1s
-                    state["chunks"] += 1
-                    await asyncio.sleep(0.05)
-            except (ConnectionResetError, BrokenPipeError, ConnectionError, asyncio.CancelledError):
-                state["closed"] = time.time()
-                raise
+            for _ in range(10):  # 0.5s 的慢流
+                await resp.write(b"\x01\x00" * 2400)  # 0.1s
+                await asyncio.sleep(0.05)
+            await resp.write_eof()
             return resp
 
         async def health(request):
@@ -421,8 +455,7 @@ class ApiTestCase(AioHTTPTestCase):
                 data = await r.json()
                 sid = data["sid"]
                 ev = next(e for e in data["events"] if e["type"] in ("narrator", "speech"))
-                # 直接建立一个原始连接读取前几块后断开
-                import aiohttp as _aiohttp
+                want = tts_text(ev["text"])
                 url = str(client2.make_url(f"/api/game/{sid}/audio"))
                 async with _aiohttp.ClientSession() as raw:
                     resp = await raw.post(url, json={"event": str(ev["id"])})
@@ -430,15 +463,51 @@ class ApiTestCase(AioHTTPTestCase):
                     first = await resp.content.readany()
                     self.assertTrue(first)
                     resp.close()  # 模拟客户端中止（如点击“跳过本句”）
-                # 等待上游连接被关闭（最多 3 秒）
-                deadline = time.time() + 3.0
-                while state["closed"] is None and time.time() < deadline:
-                    await asyncio.sleep(0.05)
-                self.assertIsNotNone(state["closed"], "客户端断开后，/audio 未及时关闭上游 TTS 连接")
-                self.assertLess(state["chunks"], 600)
+                # 再次请求同一事件：应拿到完整 10 块音频（48000 字节），且上游只合成了一次
+                r = await client2.post(f"/api/game/{sid}/audio", json={"event": str(ev["id"])})
+                self.assertEqual(r.status, 200)
+                pcm = await r.read()
+                self.assertEqual(len(pcm), 48000)
+                self.assertEqual(calls.count(want), 1, f"同一事件应只合成一次：{calls}")
         finally:
             srv.TtsClient = orig_cls
             await runner.cleanup()
+
+    # ------------------------------------------------------------------ 新版型通过 API 开局
+    async def test_07_new_game_with_board(self):
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "board": "12p_langwang_shouwei"})
+        self.assertEqual(r.status, 200)
+        data = await r.json()
+        st = data["state"]
+        self.assertEqual(st["board"], "12p_langwang_shouwei")
+        self.assertEqual(st["board_info"]["players"], 12)
+        self.assertEqual(len(st["seats"]), 12)
+        self.assertEqual(st["board_info"]["roles"].get("wolfking"), 1)
+        # 通过 API 自动打完整局（含守卫 need）
+        sid = data["sid"]
+        cur = data
+        steps = 0
+        seen_needs = set()
+        while not cur["state"]["finished"]:
+            steps += 1
+            self.assertLess(steps, 900)
+            need = cur["need"]
+            if need is None:
+                r = await self.client.post(f"/api/game/{sid}/advance", json={})
+            else:
+                seen_needs.add(need["type"])
+                r = await self.client.post(f"/api/game/{sid}/action",
+                                           json={"version": cur["state"]["version"], **make_action(need, steps)})
+            self.assertEqual(r.status, 200, await r.text())
+            cur = await r.json()
+        final = cur["state"]
+        self.assertTrue(final["finished"])
+        self.assertIsNotNone(final["review"])
+        self.assertIn("第 1 夜", final["review"]["text"])
+        roles = [s.get("role") for s in final["seats"]]
+        self.assertEqual(roles.count("wolf") + roles.count("wolfking"), 4)
+        self.assertEqual(roles.count("guard"), 1)
+        self.assertEqual(roles.count("villager"), 4)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ const PREFIX = `${ORIGIN}/webharness_jubensha/werewolf/`;
 const PW_FILE = process.env.JUBEN_PW_FILE || new URL('../../WebXRJubensha/_run/auth_password', import.meta.url).pathname;
 const PW = process.env.JUBEN_PW || fs.readFileSync(PW_FILE, 'utf8').trim();
 const OUT = process.env.WEREWOLF_E2E_OUT || '/tmp/e2e_8082';
+const BOARD = process.env.WEREWOLF_BOARD || '12p_langwang_shouwei';
+const EXPECT_SEATS = BOARD.startsWith('12') ? 12 : (BOARD.startsWith('10') ? 10 : 9);
 fs.mkdirSync(OUT, { recursive: true });
 
 const report = { lobby: {}, wolf: {}, audio: [], ws: [], outside: [], bad: [], pageErrors: [], consoleErrors: [], steps: [] };
@@ -119,18 +121,29 @@ report.wolf.thumbsOk = await popup.evaluate(
   () => [...document.querySelectorAll('#char-grid img')].filter((i) => i.complete && i.naturalWidth > 0).length
 );
 report.wolf.services = (await popup.locator('#lobby-services').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
+report.wolf.boards = await popup.locator('.board-card').evaluateAll((els) => els.map((e) => ({ id: e.dataset.board, name: e.querySelector('.board-name')?.textContent, selected: e.classList.contains('selected') })));
 await popup.screenshot({ path: `${OUT}/01-wolf-lobby.png` });
 if (report.wolf.url !== PREFIX) throw new Error('狼人杀页面地址不符：' + report.wolf.url);
 if (report.wolf.cards !== 12) throw new Error('期望 12 张角色卡，实际 ' + report.wolf.cards);
+if (report.wolf.boards.length !== 5) throw new Error('期望 5 个版型卡片，实际 ' + report.wolf.boards.length);
 
-// 3) 选角 → 入座开局
+// 3) 选版型 → 选角 → 入座开局
+if (BOARD) {
+  await popup.locator(`.board-card[data-board="${BOARD}"]`).click();
+  await sleep(200);
+}
+report.wolf.boardPicked = BOARD;
+report.wolf.lobbyEyebrow = await popup.locator('#lobby-eyebrow').innerText().catch(() => '');
+report.wolf.lobbyChips = await popup.locator('#lobby-chips .chip').count().catch(() => 0);
 await popup.locator('.char-card[data-id="linzhixia"]').click();
 await sleep(300);
+report.wolf.startBtnText = await popup.locator('#btn-start').innerText().catch(() => '');
 await popup.screenshot({ path: `${OUT}/02-wolf-selected.png` });
 await popup.click('#btn-start');
 await popup.waitForSelector('#screen-game.active', { timeout: 10000 });
-await popup.waitForSelector('#seats .seat', { timeout: 15000 });
+await popup.waitForSelector('#seats .seat', { timeout: 20000 });
 report.wolf.seats = await popup.locator('#seats .seat').count();
+report.wolf.topBoard = await popup.locator('.top-board').innerText().catch(() => '');
 
 // 4) 驱动对局：前 28 秒不跳过（让真实旁白/发言音频与口型走完），之后允许点击「跳过」等加速
 async function visible(sel) {
@@ -148,13 +161,13 @@ async function clickIf(sel) {
 }
 let midShot = false;
 const t0 = Date.now();
-const deadline = t0 + 150000;
+const deadline = t0 + (Number(process.env.WEREWOLF_E2E_DEADLINE_S) || 240) * 1000;
 const speakTexts = [
   '我是好人，先听听大家怎么说，目前没有明确怀疑对象。',
   '我觉得前面几位的发言都有道理，但我更想听听后置位怎么解释。',
   '我的身份可以自证，请不要把票投给我。',
 ];
-let speaks = 0, votes = 0, skips = 0, confirms = 0, seer = 0, wolf = 0;
+let speaks = 0, votes = 0, skips = 0, confirms = 0, seer = 0, wolf = 0, guards = 0;
 for (let i = 0; Date.now() < deadline; i++) {
   if (await visible('#overlay-end')) { report.wolf.finished = true; break; }
   if (!midShot) {
@@ -192,6 +205,11 @@ for (let i = 0; Date.now() < deadline; i++) {
     await clickIf('[data-act="hunter-none"]');
     if (await clickIf('#need-confirm')) { confirms++; await sleep(80); continue; }
   }
+  if (await visible('[data-act="guard-none"]')) {
+    guards++;
+    if (await clickIf('[data-act="guard-none"]')) { await sleep(60); }
+    if (await clickIf('#need-confirm')) { confirms++; await sleep(80); continue; }
+  }
   if (await visible('#need-confirm')) {
     if (!(await enabled('#need-confirm'))) {
       if (await visible('[data-act="abstain"]')) await clickIf('[data-act="abstain"]');
@@ -210,13 +228,24 @@ for (let i = 0; Date.now() < deadline; i++) {
   await sleep(100);
 }
 await popup.screenshot({ path: `${OUT}/04-wolf-end.png` }).catch(() => {});
+// 结算页：切换到「本局复盘」标签并截图
+report.wolf.endTabs = await popup.locator('.end-tab').count().catch(() => 0);
+report.wolf.reviewBtnVisible = await visible('#btn-review');
+if (report.wolf.finished) {
+  await clickIf('.end-tab[data-tab="review"]');
+  await sleep(400);
+  report.wolf.reviewText = (await popup.locator('#end-review').innerText().catch(() => '')).slice(0, 1500);
+  report.wolf.reviewBlocks = await popup.locator('#end-review .rv-block').count().catch(() => 0);
+  report.wolf.reviewSecrets = await popup.locator('#end-review .rv-secret').count().catch(() => 0);
+  await popup.screenshot({ path: `${OUT}/05-wolf-review.png` }).catch(() => {});
+}
 
 const probe = await popup.evaluate(() => ({ audio: window.__probe.audio, ws: window.__wsStat, entries: performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /audio|api\/|assets\//.test(n)).slice(0, 40) }));
 report.audio = probe.audio;
 report.ws = probe.ws;
 report.playwrightWs = wsLog;
 report.wolf.faceTimeSamples = probe.ws.map((w) => ({ bin: w.bin, txt: w.txt, bytes: w.bytes, texts: w.texts }));
-report.wolf.stats = { speaks, votes, skips, confirms, seer, wolf, elapsedS: Math.round((Date.now() - t0) / 1000) };
+report.wolf.stats = { speaks, votes, skips, confirms, seer, wolf, guards, elapsedS: Math.round((Date.now() - t0) / 1000) };
 report.wolf.logLines = await popup.locator('#log .log-line').count().catch(() => 0);
 report.wolf.stageTextLast = (await popup.locator('#stage-text').innerText().catch(() => '')).slice(0, 160);
 report.wolf.faceTime = await popup.evaluate(() => document.querySelector('#stage-face')?.dataset.time || '');
@@ -226,9 +255,12 @@ report.ok = report.bad.length === 0 && report.pageErrors.length === 0 && report.
   && report.audio.some((a) => a.status === 200 && a.bytes > 100000)
   && report.audio.every((a) => a.url.startsWith('api/game/'))
   && probe.ws.some((w) => w.url.includes('/webharness_jubensha/werewolf/chat-frames') && w.bin > 5)
-  && report.wolf.thumbsOk === 12 && report.wolf.cards === 12 && report.wolf.seats === 9
+  && report.wolf.thumbsOk === 12 && report.wolf.cards === 12 && report.wolf.seats === EXPECT_SEATS
   && report.lobby.entryAbs === PREFIX
-  && report.outside.length === 0;
+  && report.outside.length === 0
+  && report.wolf.finished === true
+  && report.wolf.reviewBlocks > 0
+  && /第 1 夜/.test(report.wolf.reviewText || '');
 
 fs.writeFileSync(`${OUT}/result.json`, JSON.stringify(report, null, 1));
 console.log(JSON.stringify(report, null, 1));

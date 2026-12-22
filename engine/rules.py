@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""规则配置与基础判定：9 人局「预女猎」屠边。"""
+"""规则配置与基础判定：多版型（9/10/12 人）、角色定义、屠边胜负判定。"""
 
 from __future__ import annotations
 
@@ -7,8 +7,14 @@ ROLES = {
     "wolf": {
         "name": "狼人",
         "camp": "wolf",
-        "short": "每晚与队友共同袭击一名玩家",
-        "desc": "狼人阵营。每晚与狼队友共同选择一名存活玩家袭击；白天要伪装成好人。",
+        "short": "每晚与队友共同袭击一名玩家（可自刀）",
+        "desc": "狼人阵营。每晚与狼队友共同选择一名存活玩家袭击，也可以自刀骗取女巫解药；白天要伪装成好人。",
+    },
+    "wolfking": {
+        "name": "狼王",
+        "camp": "wolf",
+        "short": "狼人阵营；被放逐或被猎人带走时可开枪带走一人",
+        "desc": "狼人阵营。每晚参与狼队行动；被投票放逐或被猎人开枪带走时，可以开枪带走一名存活玩家；被女巫毒杀、被狼人袭击出局时不能开枪。",
     },
     "seer": {
         "name": "预言家",
@@ -28,6 +34,18 @@ ROLES = {
         "short": "出局时可开枪带走一名玩家",
         "desc": "好人阵营。被狼人击杀或被投票放逐时，可以开枪带走一名存活玩家；被女巫毒杀时不能开枪。",
     },
+    "guard": {
+        "name": "守卫",
+        "camp": "good",
+        "short": "每晚守护一名玩家，不能连续两晚守同一人",
+        "desc": "好人阵营。每晚可以守护一名存活玩家（可以守自己或空守），不能连续两晚守护同一人。被守护的玩家不会被狼人袭击出局；但若守卫与女巫解药同时保护同一人（同守同救），该玩家依然出局。守卫的守护挡不住女巫的毒药。",
+    },
+    "idiot": {
+        "name": "白痴",
+        "camp": "good",
+        "short": "被投票放逐时翻牌免死，但从此失去投票权",
+        "desc": "好人阵营。被投票放逐时翻开身份牌，免除本次放逐留在场上，但从此失去投票权（仍可发言），也不能再被投票；被狼人袭击或被女巫毒杀时正常出局。",
+    },
     "villager": {
         "name": "平民",
         "camp": "good",
@@ -36,12 +54,15 @@ ROLES = {
     },
 }
 
-# 首期板子。后续扩展 12 人局、守卫/白痴/警长等只需新增一条配置。
+WOLF_ROLES = ("wolf", "wolfking")
+GOD_ROLES = ("seer", "witch", "hunter", "guard", "idiot")
+
 BOARDS = {
     "9p_yunvlie": {
         "id": "9p_yunvlie",
         "name": "9 人局 · 预女猎",
-        "subtitle": "三神三狼三民 · 屠边",
+        "subtitle": "三神三狼三民 · 经典入门",
+        "eyebrow": "9 人局 · 三神三狼三民",
         "players": 9,
         "roles": {
             "wolf": 3,
@@ -50,8 +71,77 @@ BOARDS = {
             "hunter": 1,
             "villager": 3,
         },
-        "rules_text": "女巫：仅首夜可自救，每晚最多用一瓶药，解药用后不再得知刀口；猎人：被毒不能开枪；平票进入 PK。",
-    }
+        "chips": ["预言家 · 每晚查验", "女巫 · 解药 / 毒药", "猎人 · 出局开枪", "屠边胜负"],
+        "rules_text": "经典入门板子：3 狼人 + 预言家、女巫、猎人 + 3 平民。女巫仅首夜可自救，每晚最多用一瓶药；猎人被女巫毒杀不能开枪；平票进入 PK 发言与重投；狼人可选择自刀。",
+    },
+    "10p_yunvlie": {
+        "id": "10p_yunvlie",
+        "name": "10 人局 · 预女猎",
+        "subtitle": "三神三狼四民 · 多一民的推理局",
+        "eyebrow": "10 人局 · 三神三狼四民",
+        "players": 10,
+        "roles": {
+            "wolf": 3,
+            "seer": 1,
+            "witch": 1,
+            "hunter": 1,
+            "villager": 4,
+        },
+        "chips": ["预言家 · 每晚查验", "女巫 · 解药 / 毒药", "猎人 · 出局开枪", "屠边胜负"],
+        "rules_text": "在 9 人局基础上多一名平民：3 狼人 + 预言家、女巫、猎人 + 4 平民。神职更少而平民更多，狼人更容易屠民，好人需要更谨慎地分辨真假预言家。",
+    },
+    "12p_yunvlieshou": {
+        "id": "12p_yunvlieshou",
+        "name": "12 人局 · 预女猎守",
+        "subtitle": "四神四狼四民 · 守卫登场",
+        "eyebrow": "12 人局 · 四神四狼四民",
+        "players": 12,
+        "roles": {
+            "wolf": 4,
+            "seer": 1,
+            "witch": 1,
+            "hunter": 1,
+            "guard": 1,
+            "villager": 4,
+        },
+        "chips": ["预言家 · 每晚查验", "女巫 · 解药 / 毒药", "猎人 · 出局开枪", "守卫 · 守护 / 同守同救"],
+        "rules_text": "12 人经典守卫局：4 狼人 + 预言家、女巫、猎人、守卫 + 4 平民。守卫每晚守护一名玩家（不能连续两晚守同一人，可自守或空守）；守卫与女巫解药同时保护同一人（同守同救）时该玩家依然出局；守卫挡不住毒药。",
+    },
+    "12p_yunvliebai": {
+        "id": "12p_yunvliebai",
+        "name": "12 人局 · 预女猎白",
+        "subtitle": "四神四狼四民 · 白痴登场",
+        "eyebrow": "12 人局 · 四神四狼四民",
+        "players": 12,
+        "roles": {
+            "wolf": 4,
+            "seer": 1,
+            "witch": 1,
+            "hunter": 1,
+            "idiot": 1,
+            "villager": 4,
+        },
+        "chips": ["预言家 · 每晚查验", "女巫 · 解药 / 毒药", "猎人 · 出局开枪", "白痴 · 翻牌免放逐"],
+        "rules_text": "12 人白痴局：4 狼人 + 预言家、女巫、猎人、白痴 + 4 平民。白痴被投票放逐时翻开身份牌，免除本次放逐留在场上，但从此失去投票权且不能再被投票；被狼人袭击或被毒杀时正常出局。",
+    },
+    "12p_langwang_shouwei": {
+        "id": "12p_langwang_shouwei",
+        "name": "12 人局 · 狼王守卫",
+        "subtitle": "四神四狼四民 · 狼王开枪",
+        "eyebrow": "12 人局 · 三狼一狼王四神四民",
+        "players": 12,
+        "roles": {
+            "wolf": 3,
+            "wolfking": 1,
+            "seer": 1,
+            "witch": 1,
+            "hunter": 1,
+            "guard": 1,
+            "villager": 4,
+        },
+        "chips": ["预言家 · 每晚查验", "女巫 · 解药 / 毒药", "守卫 · 守护 / 同守同救", "狼王 · 放逐可开枪"],
+        "rules_text": "12 人进阶板子：3 狼人 + 狼王 + 预言家、女巫、猎人、守卫 + 4 平民。狼王被投票放逐或被猎人开枪带走时可以开枪带走一名存活玩家；狼王被女巫毒杀、或被狼人袭击出局时不能开枪。",
+    },
 }
 
 DEFAULT_BOARD = "9p_yunvlie"
@@ -60,8 +150,16 @@ DEFAULT_BOARD = "9p_yunvlie"
 WITCH_SELF_SAVE_NIGHTS = 1      # 仅首夜可自救
 WITCH_ONE_POTION_PER_NIGHT = True
 HUNTER_CAN_SHOOT_WHEN_POISONED = False
+ALLOW_WOLF_SELF_KILL = True     # 狼人可以选择自刀（袭击自己或狼队友）
 PK_ENABLED = True
 MAX_SPEECH_CHARS = 200
+
+CAUSE_NAMES = {
+    "wolf": "被狼人袭击",
+    "poison": "被女巫毒杀",
+    "vote": "被投票放逐",
+    "hunter": "被开枪带走",
+}
 
 
 def role_name(role: str) -> str:
@@ -72,6 +170,43 @@ def camp_of(role: str) -> str:
     return ROLES[role]["camp"]
 
 
+def is_wolf(role: str) -> bool:
+    return role in WOLF_ROLES
+
+
+def is_god(role: str) -> bool:
+    return role in GOD_ROLES
+
+
+def get_board(board_id: str | None) -> dict:
+    return BOARDS[board_id or DEFAULT_BOARD]
+
+
+def board_summary(board: dict) -> str:
+    """给 AI 系统提示词用的一句话版型说明。"""
+    roles = board["roles"]
+    wolves = sum(c for r, c in roles.items() if is_wolf(r))
+    wolf_extra = "、".join(f"{ROLES[r]['name']}{c}名" for r, c in roles.items() if is_wolf(r) and r != "wolf")
+    gods = "、".join(ROLES[r]["name"] for r in roles if is_god(r))
+    villagers = roles.get("villager", 0)
+    wolf_part = f"{wolves} 名狼人" + (f"（含{wolf_extra}）" if wolf_extra else "")
+    extra = []
+    if "guard" in roles:
+        extra.append("守卫每晚守护一人、不能连守同一人，同守同救会出局")
+    if "idiot" in roles:
+        extra.append("白痴被投票放逐时翻牌免死并失去投票权")
+    if "wolfking" in roles:
+        extra.append("狼王被放逐或被猎人带走时可以开枪")
+    if ALLOW_WOLF_SELF_KILL:
+        extra.append("狼人允许自刀（袭击狼队友或自己）")
+    tail = ("；" + "；".join(extra)) if extra else ""
+    return (
+        f"本局为「{board['name']}」（{board['players']} 人）：{wolf_part}、{gods}、{villagers} 名平民；"
+        f"屠边规则——狼人全部出局则好人胜，神职全灭或平民全灭则狼人胜。"
+        f"白天所有存活玩家依次发言并投票放逐一人，平票进入 PK{tail}。"
+    )
+
+
 def check_winner(players: list[dict]) -> dict | None:
     """屠边胜负判定。
 
@@ -79,8 +214,8 @@ def check_winner(players: list[dict]) -> dict | None:
     返回 None 表示游戏继续。
     """
     alive_roles = [p["role"] for p in players if p["alive"]]
-    wolves = sum(1 for r in alive_roles if r == "wolf")
-    gods = sum(1 for r in alive_roles if r in ("seer", "witch", "hunter"))
+    wolves = sum(1 for r in alive_roles if is_wolf(r))
+    gods = sum(1 for r in alive_roles if is_god(r))
     villagers = sum(1 for r in alive_roles if r == "villager")
 
     if wolves == 0:

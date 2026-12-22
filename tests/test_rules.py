@@ -377,13 +377,15 @@ class TestFlowBasics(unittest.TestCase):
         need = g.s["need"]
         self.assertEqual(need["type"], "wolf_kill")
         self.assertEqual(need["seat"], 1)
-        self.assertEqual(sorted(need["candidates"]), [4, 5, 6, 7, 8, 9])
+        self.assertEqual(sorted(need["candidates"]), [1, 2, 3, 4, 5, 6, 7, 8, 9])  # 含自己与狼队友：允许自刀
+        self.assertEqual(need["mates"], [2, 3])
+        self.assertTrue(need["self_kill_allowed"])
         chat_events = [e for e in res["events"] if e.get("kind") == "wolf_chat"]
         self.assertEqual(len(chat_events), 2)  # 两个 AI 狼队友密聊
         self.assertEqual(res["state"]["human"]["teammates"][0]["seat"], 2)
-        # 非法：刀狼队友
+        # 非法：目标不在候选里
         with self.assertRaises(GameError):
-            submit(g, {"target": 2})
+            submit(g, {"target": 99})
         res = submit(g, {"target": 4})
         self.assertFalse(g.player(4)["alive"])
         self.assertIn("狼队最终决定", "\n".join(g.s["wolf_log"]))

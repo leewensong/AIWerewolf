@@ -164,18 +164,25 @@ def public_character(c: dict) -> dict:
     }
 
 
-def select_ai_lineup(human_id: str, rng: random.Random) -> list[dict]:
-    """从剩余角色里均衡抽取 4 女 4 男，返回 8 个角色（不含人类角色）。"""
+def select_ai_lineup(human_id: str, rng: random.Random, count: int = 8) -> list[dict]:
+    """从剩余角色里均衡抽取 count 个角色（尽量男女均衡），返回不含人类角色的列表。"""
     rest = [c for c in CHARACTERS if c["id"] != human_id]
+    count = max(0, min(count, len(rest)))
+    if count == len(rest):
+        pick = list(rest)
+        rng.shuffle(pick)
+        return pick
     females = [c for c in rest if c["gender"] == "女"]
     males = [c for c in rest if c["gender"] == "男"]
     rng.shuffle(females)
     rng.shuffle(males)
-    pick = females[:4] + males[:4]
-    # 极端情况（角色表性别不足 4）用剩余补齐
-    if len(pick) < 8:
+    half = count // 2
+    pick = females[:half] + males[:half + count % 2]
+    # 某一性别不足时用剩余角色补齐
+    if len(pick) < count:
         leftover = [c for c in rest if c not in pick]
         rng.shuffle(leftover)
-        pick += leftover[: 8 - len(pick)]
+        pick += leftover[: count - len(pick)]
+    pick = pick[:count]
     rng.shuffle(pick)
     return pick

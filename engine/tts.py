@@ -9,8 +9,36 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import urllib.parse
 import urllib.request
+
+
+def tts_text(text: str) -> str:
+    """把要朗读的文本整理成 TTS 友好的口语串。
+
+    LLM 输出里的列表符号（- / • / 1. ）、箭头（→）、Markdown 符号、emoji 等 OOD 字符会让
+    Qwen3-TTS 退化（发不出 EOS，念成一段杂音），必须在送进 TTS 之前统一清洗掉。
+    """
+    if not isinstance(text, str):
+        return ""
+    t = text.strip()
+    t = re.sub(r"[\u200b-\u200f\ufeff]", "", t)
+    # 行首列表前缀 / 编号
+    t = re.sub(r"(?m)^\s*(?:[-*•·▪◦—–]+\s*|\d+\s*[.、)）]\s*)", "", t)
+    # 箭头读作停顿
+    t = re.sub(r"\s*(?:→|->|=>|➡|⇒|⟶)\s*", "，", t)
+    t = re.sub(r"\*\*", "", t)
+    # 去掉 emoji、箭头/符号区与不在白名单内的符号
+    t = re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u2190-\u21FF\u2300-\u23FF\u2060-\u206F]", "", t)
+    t = re.sub(r"[`~#>|^*_\[\]{}<>$@&+=/\\]", "", t)
+    t = re.sub(r"\s*\n+\s*", "，", t)
+    t = re.sub(r"[ \t]+", " ", t)
+    t = re.sub(r"，\s*[，。]+", "，", t)
+    t = re.sub(r"，\s*([。！？])", r"\1", t)
+    t = re.sub(r"([。！？])\s*，", r"\1", t)
+    t = t.strip("，。 ")
+    return t or text.strip()
 
 
 class TtsClient:

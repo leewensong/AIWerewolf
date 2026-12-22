@@ -12,7 +12,9 @@ import re
 import secrets
 import socket
 import sys
+import threading
 import time
+from collections import deque
 from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
@@ -24,7 +26,7 @@ if str(ROOT) not in sys.path:
 from engine import roster, rules  # noqa: E402
 from engine.game import ConflictError, Game, GameError  # noqa: E402
 from engine.llm import LLMClient  # noqa: E402
-from engine.tts import TtsClient  # noqa: E402
+from engine.tts import TtsClient, tts_text  # noqa: E402
 from workers.manager import FaceWorker  # noqa: E402
 
 LOG = logging.getLogger("werewolf")
@@ -73,6 +75,157 @@ class GameStore:
         tmp.replace(path)
 
 
+class AudioJob:
+    __slots__ = ("sid", "ev_id", "text", "voice", "pcm", "error", "state", "event", "dropped")
+
+    def __init__(self, sid: str, ev_id: str, text: str, voice: str):
+        self.sid = sid
+        self.ev_id = ev_id
+        self.text = text
+        self.voice = voice
+        self.pcm = b""
+        self.error: str | None = None
+        self.state = "pending"          # pending / running / done / error / dropped
+        self.event = threading.Event()
+        self.dropped = False
+
+
+class AudioJobs:
+    """TTS 单飞任务队列（后台单 worker 线程）。
+
+    - 同一 (sid, ev_id) 只合成一次；/audio 只等待结果，不再自己调 TTS（避免并发退化、避免客户端断开打断合成）。
+    - 每局按最新一批事件预取（prefetch）：丢弃该局上一批未开始的任务，按顺序依次合成。
+    - 每局只保留最新批次的 PCM；旧任务完成后即释放。
+    """
+
+    def __init__(self, tts: TtsClient, enabled: bool = True):
+        self.tts = tts
+        self.enabled = enabled
+        self._cond = threading.Condition()
+        self._queue: deque[AudioJob] = deque()
+        self._jobs: dict[str, dict[str, AudioJob]] = {}
+        self._stopped = False
+        self._thread = threading.Thread(target=self._run, name="tts-worker", daemon=True)
+
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        with self._cond:
+            self._stopped = True
+            self._cond.notify_all()
+
+    def ensure(self, sid: str, ev_id: str, text: str, voice: str) -> AudioJob:
+        with self._cond:
+            per = self._jobs.setdefault(sid, {})
+            job = per.get(ev_id)
+            if job is not None and not job.dropped and job.state in ("pending", "running", "done"):
+                return job
+            job = AudioJob(sid, ev_id, text, voice)
+            per[ev_id] = job
+            self._queue.append(job)
+            self._cond.notify()
+            return job
+
+    def prefetch(self, sid: str, items: list[tuple[str, str, str]]):
+        with self._cond:
+            per = self._jobs.setdefault(sid, {})
+            new_ids = {ev_id for ev_id, _, _ in items}
+            for ev_id in list(per):
+                if ev_id in new_ids:
+                    continue
+                job = per[ev_id]
+                del per[ev_id]
+                if job.state == "pending":
+                    job.state = "dropped"
+                    job.event.set()
+                elif job.state == "running":
+                    job.dropped = True
+                else:
+                    job.pcm = b""
+            for ev_id, text, voice in items:
+                job = per.get(ev_id)
+                if job is not None and not job.dropped:
+                    continue
+                job = AudioJob(sid, ev_id, text, voice)
+                per[ev_id] = job
+                self._queue.append(job)
+            self._cond.notify()
+
+    def _run(self):
+        while True:
+            with self._cond:
+                while not self._stopped and not self._queue:
+                    self._cond.wait(1.0)
+                if self._stopped:
+                    return
+                job = self._queue.popleft()
+                if job.state != "pending":
+                    continue
+                job.state = "running"
+            pcm = b""
+            err = None
+            t0 = time.time()
+            try:
+                chunks = list(self.tts.stream_speak(job.text, job.voice, timeout=180.0))
+                pcm = b"".join(chunks)
+                if not pcm:
+                    err = "语音合成结果为空"
+            except Exception as exc:  # noqa: BLE001
+                err = str(exc)
+            with self._cond:
+                if job.dropped:
+                    job.state = "dropped"
+                    job.pcm = b""
+                    job.error = None
+                elif err:
+                    job.state = "error"
+                    job.error = err
+                else:
+                    job.state = "done"
+                    job.pcm = pcm
+                job.event.set()
+                per = self._jobs.get(job.sid)
+                if per is not None and per.get(job.ev_id) is job and job.state == "dropped":
+                    del per[job.ev_id]
+            LOG.info("[tts-job] %s ev%s %d字 耗时%.1fs 音频%.1fs %s", job.sid, job.ev_id, len(job.text),
+                     time.time() - t0, len(pcm) / 2 / 24000.0, "ok" if not err else f"ERR {err}")
+
+
+def extract_speak_items(events) -> list[tuple[str, str, str]]:
+    """从事件里挑出需要朗读的（旁白 / 角色发言），返回 (ev_id, 清洗后文本, voice_desc)。"""
+    items: list[tuple[str, str, str]] = []
+    for ev in events or []:
+        etype = ev.get("type")
+        if etype == "narrator":
+            text = ev.get("text") or ""
+            voice = roster.NARRATOR_VOICE
+        elif etype == "speech" and ev.get("kind") != "wolf_chat":
+            text = ev.get("text") or ""
+            c = roster.BY_ID.get(ev.get("char") or "")
+            if not c:
+                continue
+            voice = c["voice"]
+        else:
+            continue
+        t = tts_text(text)
+        if not t:
+            continue
+        items.append((str(ev["id"]), t, voice))
+    return items
+
+
+def schedule_prefetch(app, sid: str, events) -> None:
+    if not app.get("tts_enabled"):
+        return
+    jobs: AudioJobs | None = app.get("audio_jobs")
+    if jobs is None:
+        return
+    items = extract_speak_items(events)
+    if items:
+        jobs.prefetch(sid, items)
+
+
 def ok(data: dict, status: int = 200) -> web.Response:
     return web.json_response(data, status=status)
 
@@ -116,18 +269,27 @@ async def page_favicon(request):
 
 
 # ---------------------------------------------------------------------- API
-async def api_meta(request):
-    board = rules.BOARDS[rules.DEFAULT_BOARD]
+def _board_public(board: dict) -> dict:
     seats = []
     for role, count in board["roles"].items():
         seats.append({"role": role, "name": rules.ROLES[role]["name"], "count": count,
                       "desc": rules.ROLES[role]["short"]})
+    return {
+        "id": board["id"], "name": board["name"], "subtitle": board["subtitle"],
+        "eyebrow": board.get("eyebrow", ""), "players": board["players"],
+        "chips": list(board.get("chips") or []), "seats": seats,
+        "roles": dict(board["roles"]), "rules_text": board["rules_text"],
+    }
+
+
+async def api_meta(request):
+    boards = [_board_public(b) for b in rules.BOARDS.values()]
+    board = next(b for b in boards if b["id"] == rules.DEFAULT_BOARD)
     return ok({
         "characters": [roster.public_character(c) for c in roster.CHARACTERS],
-        "board": {
-            "id": board["id"], "name": board["name"], "subtitle": board["subtitle"],
-            "players": board["players"], "seats": seats, "rules_text": board["rules_text"],
-        },
+        "board": board,
+        "boards": boards,
+        "default_board": rules.DEFAULT_BOARD,
         "rules_md": RULES_MD,
         "ai_mode": "llm" if request.app["llm_client"] else "stub",
     })
@@ -165,9 +327,14 @@ async def api_new_game(request):
     except Exception:  # noqa: BLE001
         return err("请求格式无效")
     avatar = body.get("avatar") if isinstance(body, dict) else None
+    board_id = body.get("board") if isinstance(body, dict) else None
+    if board_id in (None, ""):
+        board_id = rules.DEFAULT_BOARD
+    if not isinstance(board_id, str) or board_id not in rules.BOARDS:
+        return err("请选择有效的版型")
     sid = secrets.token_hex(8)
     try:
-        game = await asyncio.to_thread(Game.new, sid, avatar, app["llm_client"])
+        game = await asyncio.to_thread(Game.new, sid, avatar, app["llm_client"], board_id=board_id)
     except GameError as exc:
         return err(str(exc))
     try:
@@ -177,6 +344,7 @@ async def api_new_game(request):
         return err(f"开局失败：{exc}", 500)
     app["store"].games[sid] = game
     app["store"].save(game)
+    schedule_prefetch(app, sid, res["events"])
     return ok({"sid": sid, **res})
 
 
@@ -208,6 +376,7 @@ async def api_advance(request):
                 LOG.exception("advance failed")
                 return err(f"推进失败：{exc}", 500)
             store.save(game)
+            schedule_prefetch(request.app, sid, res["events"])
             return ok({"sid": sid, **res})
         return ok({"sid": sid, "events": [], "need": game.s["need"], "state": game.view()})
 
@@ -236,24 +405,27 @@ async def api_action(request):
             LOG.exception("action failed")
             return err(f"操作失败：{exc}", 500)
         store.save(game)
+        schedule_prefetch(request.app, sid, res["events"])
         return ok({"sid": sid, **res})
 
 
 async def api_audio(request):
-    """按事件 id 流式返回 24kHz PCM16 语音。"""
+    """按事件 id 返回 24kHz PCM16 语音：等待后台单飞任务合成完毕（同事件只合成一次）。"""
     sid, game, e = await _load(request)
     if e:
         return e
-    if not request.app["tts_enabled"]:
+    app = request.app
+    if not app["tts_enabled"]:
         return err("语音服务未启用", 503)
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001
         return err("请求格式无效")
-    info = game.s["event_store"].get(str(body.get("event"))) if isinstance(body, dict) else None
+    ev_id = str(body.get("event")) if isinstance(body, dict) and body.get("event") is not None else None
+    info = game.s["event_store"].get(ev_id) if ev_id else None
     if not info or not info.get("text"):
         return err("没有找到对应的语音事件", 404)
-    text = info["text"]
+    text = tts_text(info["text"])
     char = info.get("char")
     if char == "__narrator__":
         voice = roster.NARRATOR_VOICE
@@ -262,63 +434,37 @@ async def api_audio(request):
         if not c:
             return err("未知角色", 400)
         voice = c["voice"]
-    tts: TtsClient = request.app["tts"]
-    holder: dict = {}
-    gen = tts.stream_speak(text, voice, timeout=120.0, holder=holder)
-    closed = False
-
-    def close_upstream():
-        """关闭到 TTS 服务的连接（可从任意线程调用，可重复调用）。
-        即使读取线程正阻塞在 next(gen) 上，conn.close() 也会立刻打断它，
-        避免 TTS 服务端因对端不读而卡在写循环里（lock 模式下会堵住后续所有合成）。"""
-        nonlocal closed
-        if closed:
-            return
-        closed = True
-        conn = holder.get("conn")
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:  # noqa: BLE001
-                pass
-        try:
-            gen.close()
-        except Exception:  # noqa: BLE001
-            pass
-
-    try:
-        first = await asyncio.to_thread(next, gen, None)
-    except asyncio.CancelledError:
-        await asyncio.to_thread(close_upstream)
-        raise
-    except Exception as exc:  # noqa: BLE001
-        await asyncio.to_thread(close_upstream)
-        LOG.warning("TTS 首包失败: %s", exc)
-        return err(f"语音合成失败：{exc}", 502)
-    if not first:
-        await asyncio.to_thread(close_upstream)
-        return err("语音合成结果为空", 502)
+    if not text:
+        return err("语音文本为空", 502)
+    jobs: AudioJobs = app["audio_jobs"]
+    job = None
+    for _ in range(6):
+        job = jobs.ensure(sid, ev_id, text, voice)
+        while not job.event.is_set():
+            await asyncio.sleep(0.03)
+        if job.state == "done":
+            break
+        if job.state == "dropped":
+            continue  # 被更新的预取批次挤掉：重新排队
+        LOG.warning("TTS 合成失败 %s ev%s: %s", sid, ev_id, job.error)
+        return err(f"语音合成失败：{job.error or '未知错误'}", 502)
+    if job is None or job.state != "done":
+        return err("语音合成被中断，请重试", 502)
+    pcm = job.pcm
     resp = web.StreamResponse(status=200, headers={
         "Content-Type": "audio/L16; rate=24000; channels=1",
         "Cache-Control": "no-store",
         "X-Accel-Buffering": "no",
         "X-TTS-Chars": str(len(text)),
+        "X-TTS-Bytes": str(len(pcm)),
     })
-
-    async def pump():
-        chunk = first
-        while chunk:
-            await resp.write(chunk)
-            chunk = await asyncio.to_thread(next, gen, None)
-
     try:
         await resp.prepare(request)
-        await pump()
+        for i in range(0, len(pcm), 32768):
+            await resp.write(pcm[i:i + 32768])
         await resp.write_eof()
     except (ConnectionResetError, asyncio.CancelledError, RuntimeError, OSError):
-        pass  # 客户端中止 / 断开：静默结束，finally 里切断上游 TTS 连接
-    finally:
-        await asyncio.to_thread(close_upstream)
+        pass  # 客户端中止：静默结束（后台任务继续完成，再次请求直接命中内存）
     return resp
 
 
@@ -397,19 +543,27 @@ async def on_startup(app):
     if face.enabled:
         await asyncio.to_thread(face.start)
         LOG.info("face worker 启动中（日志：%s）", face.log_file)
+    if app["tts_enabled"]:
+        app["audio_jobs"].start()
     if app["tts_enabled"] and app["prewarm"]:
         async def prewarm_one():
+            # 顺序预热开局常用旁白：把锚点音色、常用短句缓存全部就绪，避免开局前几句发音异常
+            lines = ["第1夜，天黑请闭眼。", "天亮了，昨晚是平安夜。", "第1天，从 1 号开始发言。", "发言结束，现在开始投票。"]
             try:
                 t0 = time.time()
-                gen = app["tts"].stream_speak("天黑请闭眼。", roster.NARRATOR_VOICE)
-                await asyncio.to_thread(next, gen, None)
-                LOG.info("旁白音色预热完成 %.2fs", time.time() - t0)
+                for line in lines:
+                    for _ in app["tts"].stream_speak(line, roster.NARRATOR_VOICE):
+                        pass
+                LOG.info("旁白音色预热完成 %.2fs（%d 句）", time.time() - t0, len(lines))
             except Exception as exc:  # noqa: BLE001
                 LOG.warning("旁白音色预热失败：%s", exc)
         asyncio.create_task(prewarm_one())
 
 
 async def on_cleanup(app):
+    jobs: AudioJobs | None = app.get("audio_jobs")
+    if jobs is not None:
+        jobs.stop()
     face: FaceWorker = app["face"]
     face.stop()
     http: ClientSession | None = app.get("http")
@@ -422,6 +576,7 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app["llm_client"] = llm_client
     app["tts_enabled"] = tts_enabled
     app["tts"] = TtsClient(tts_url)
+    app["audio_jobs"] = AudioJobs(app["tts"], enabled=tts_enabled)
     app["face"] = FaceWorker(enabled=face_enabled)
     app["prewarm"] = prewarm
     app.on_startup.append(on_startup)

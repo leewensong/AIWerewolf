@@ -17,6 +17,7 @@ let sid = null;
 let state = null;
 let need = null;
 let selectedAvatar = null;
+let selectedBoard = null;
 let soundOn = true;
 let ttsAvailable = false;
 let faceReady = false;
@@ -232,6 +233,36 @@ async function streamPCM(ev, pb, withFrames) {
   let rendererStarted = false;
   let rafId = 0;
   const proxy = { get currentTime() { return ctx.currentTime; }, latency: 0 };
+  // 口型分片节流：/audio 现在是整段缓冲返回（预取+缓存），若把上百个 32KB 分片瞬间塞给
+  // /chat-frames，RealFaceXG 的 LipTrack.append 会每片重算“整段已收音频”（O(总长)），把
+  // WebSocket 消息循环堵死数秒，帧时间戳请求得不到响应（口型延迟甚至 0 帧）。
+  // 这里改为按播放进度“领跑 ~2s”投喂，并把相邻分片合批（≤4.5s，低于 256KB WS 上限）。
+  const feedQ = [];
+  const FEED_LEAD_S = 2.0;
+  const FEED_MAX_S = 4.5;
+  const feedFlush = () => {
+    if (!withFrames || !rendererStarted || !feedQ.length) return;
+    const limit = ctx.currentTime + FEED_LEAD_S;
+    if (feedQ[0].when > limit) return;
+    let n = 0;
+    let samples = 0;
+    while (n < feedQ.length && feedQ[n].when <= limit
+      && (n === 0 || samples + feedQ[n].f32.length <= FEED_MAX_S * 24000)) {
+      samples += feedQ[n].f32.length;
+      n += 1;
+    }
+    if (!n) return;
+    const head = feedQ[0];
+    let arr = head.f32;
+    if (n > 1) {
+      arr = new Float32Array(samples);
+      let p = 0;
+      for (let i = 0; i < n; i++) { arr.set(feedQ[i].f32, p); p += feedQ[i].f32.length; }
+    }
+    feedQ.splice(0, n);
+    try { face.renderer.append(arr, head.offset, { idx: 0, text: ev.text }, head.when); } catch (e) {}
+  };
+  let feedTimer = 0;
 
   if (withFrames) {
     face.init();
@@ -246,12 +277,15 @@ async function streamPCM(ev, pb, withFrames) {
         rafId = requestAnimationFrame(loop);
       };
       rafId = requestAnimationFrame(loop);
+      // rAF 在后台标签页会暂停，定时器兜底保证分片继续按进度投喂。
+      feedTimer = setInterval(feedFlush, 120);
     } catch (e) {
       console.warn('[face] start failed', e);
     }
   }
   pb.cleanup(() => {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (feedTimer) { clearInterval(feedTimer); feedTimer = 0; }
     if (rendererStarted) {
       try { face.renderer.stop(); } catch (e) {}
       if (faceReady) { try { face.renderer.preview(); } catch (e) {} }
@@ -291,7 +325,8 @@ async function streamPCM(ev, pb, withFrames) {
       src.start(when);
       pb.trackSource(src);
       if (withFrames && rendererStarted) {
-        try { face.renderer.append(f32, offset / 24000, { idx: 0, text: ev.text }, when); } catch (e) {}
+        feedQ.push({ offset: offset / 24000, when, f32 });
+        feedFlush();
       }
       offset += f32.length;
       nextTime = when + f32.length / 24000;
@@ -301,7 +336,7 @@ async function streamPCM(ev, pb, withFrames) {
     if (!pb.aborted) console.warn('[audio] stream error', e);
   }
   if (!pb.aborted && gotAudio) {
-    await pb.waitUntil(() => ctx.currentTime >= nextTime - 0.02);
+    await pb.waitUntil(() => ctx.currentTime >= nextTime - 0.02 && !feedQ.length);
     await pb.sleep(70);
   }
   return gotAudio && !pb.aborted;
@@ -368,8 +403,61 @@ function renderLobby() {
     btn.addEventListener('click', () => selectAvatar(c.id));
     grid.appendChild(btn);
   });
-  $('#lobby-count').textContent = `${meta.characters.length} 位角色 · 你选 1 位，AI 从其余角色中抽 8 位`;
-  if (meta.rules_md) $('#rules-text').textContent = meta.rules_md;
+  // 版型选择
+  const boards = (meta.boards && meta.boards.length) ? meta.boards : [meta.board];
+  selectedBoard = meta.default_board || (boards[0] && boards[0].id) || null;
+  const row = $('#board-row');
+  row.innerHTML = '';
+  boards.forEach((b) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'board-card';
+    btn.dataset.board = b.id;
+    const roles = (b.seats || []).map((x) => `${escapeHtml(x.name)}×${x.count}`).join(' · ');
+    btn.innerHTML = `
+      <div class="board-name">${escapeHtml(b.name)}</div>
+      <div class="board-sub">${escapeHtml(b.subtitle || '')}</div>
+      <div class="board-roles">${roles}</div>`;
+    btn.addEventListener('click', () => { selectedBoard = b.id; renderBoardUI(); });
+    row.appendChild(btn);
+  });
+  renderBoardUI();
+}
+
+function currentBoard() {
+  if (!meta) return null;
+  const boards = (meta.boards && meta.boards.length) ? meta.boards : [meta.board];
+  return boards.find((b) => b.id === selectedBoard) || meta.board || boards[0];
+}
+
+function renderBoardUI() {
+  const b = currentBoard();
+  if (!b) return;
+  $$('.board-card').forEach((el) => el.classList.toggle('selected', el.dataset.board === b.id));
+  const eyebrow = $('#lobby-eyebrow');
+  if (eyebrow) eyebrow.textContent = b.eyebrow || b.name || '';
+  const blurb = $('#lobby-blurb');
+  if (blurb) blurb.textContent = `选一个属于你的形象入座。其余 ${b.players - 1} 个席位由系统从剩余角色中均衡抽取 AI 玩家——他们会用自己的性格、声线和实时口型，与你试探、辩论、投票。`;
+  const chips = $('#lobby-chips');
+  if (chips) chips.innerHTML = (b.chips || []).map((c) => `<span class="chip">${escapeHtml(c)}</span>`).join('');
+  const sub = $('#lobby-sub');
+  if (sub) sub.textContent = `1 名玩家 + ${b.players - 1} 名 AI 玩家 · RealFaceXG 实时数字人 · ${b.players} 人局`;
+  const rulesTitle = $('#rules-title');
+  if (rulesTitle) rulesTitle.textContent = `${b.name} 规则`;
+  const rulesText = $('#rules-text');
+  if (rulesText) rulesText.textContent = b.rules_text || meta.rules_md || '';
+  $('#lobby-count').textContent = `${meta.characters.length} 位角色 · 你选 1 位，AI 从其余角色中抽 ${b.players - 1} 位`;
+  updateStartBtn();
+}
+
+function updateStartBtn() {
+  const btn = $('#btn-start');
+  if (!btn || !meta) return;
+  const c = selectedAvatar ? meta.characters.find((x) => x.id === selectedAvatar) : null;
+  const b = currentBoard();
+  btn.disabled = !c;
+  if (c && b) btn.textContent = `以 ${c.name} 入座 · ${b.players} 人局`;
+  else btn.textContent = '入座开局';
 }
 
 function selectAvatar(id) {
@@ -383,9 +471,7 @@ function selectAvatar(id) {
       <div><div class="pp-name">${escapeHtml(c.name)}</div>
       <div class="pp-sub">${c.age}岁 · ${escapeHtml(c.job)} · ${escapeHtml(c.tagline)}</div></div></div>`;
   }
-  const btn = $('#btn-start');
-  btn.disabled = false;
-  btn.textContent = c ? `以 ${c.name} 入座开局` : '入座开局';
+  updateStartBtn();
 }
 
 function renderServices() {
@@ -436,7 +522,7 @@ async function startGame() {
   const oldText = btn.textContent;
   btn.textContent = '正在入座…';
   try {
-    const res = await api('POST', 'api/game/new', { avatar: selectedAvatar });
+    const res = await api('POST', 'api/game/new', { avatar: selectedAvatar, board: selectedBoard || undefined });
     if (!res.ok || res.data.error) throw new Error(res.data.error || '开局失败');
     sid = res.data.sid;
     history.replaceState(null, '', `#g=${sid}`);
@@ -644,6 +730,7 @@ async function handleEvent(ev) {
     case 'death': return handleDeath(ev);
     case 'vote': return handleVote(ev);
     case 'hunter_shot': return;
+    case 'idiot_reveal': return handleIdiotReveal(ev);
     case 'private': return handlePrivate(ev);
     case 'game_over': return;
     default: return;
@@ -665,7 +752,7 @@ async function handleNarrator(ev) {
 function speechLogLine(ev) {
   const labels = { speech: '发言', pk: 'PK发言', last_words: '遗言', hunter_shot: '猎人宣言' };
   if (ev.kind === 'wolf_chat') return `狼队密聊 ${ev.seat}号 ${ev.name}：${ev.text}`;
-  const label = labels[ev.kind] || '发言';
+  const label = ev.kind === 'hunter_shot' && ev.rname ? `${ev.rname}宣言` : (labels[ev.kind] || '发言');
   return `第${ev.round}天 ${label} ${ev.seat}号 ${ev.name}：${ev.text}`;
 }
 
@@ -676,7 +763,8 @@ async function handleSpeech(ev) {
   if (el) el.classList.add('is-speaking');
   face.show(ev.char);
   const tagMap = { speech: '正在发言', pk: 'PK 发言', last_words: '遗言', hunter_shot: '猎人宣言', wolf_chat: '狼人密语' };
-  setStageMeta(`${ev.seat}号`, ev.name + (ev.mine ? '（你）' : ''), tagMap[ev.kind] || '正在发言');
+  const tag = ev.kind === 'hunter_shot' && ev.rname ? `${ev.rname}宣言` : (tagMap[ev.kind] || '正在发言');
+  setStageMeta(`${ev.seat}号`, ev.name + (ev.mine ? '（你）' : ''), tag);
   setBubble(ev.text, ev.kind === 'wolf_chat' ? 'whisper' : '');
   appendLog(speechLogLine(ev), ev.kind === 'wolf_chat' ? 'l-whisper' : 'l-speech');
   await playSpeechEvent(ev);
@@ -687,6 +775,17 @@ async function handleDeath(ev) {
   const el = seatEl(ev.seat);
   if (el) el.classList.add('is-dead');
   await waitSkip(320);
+}
+
+async function handleIdiotReveal(ev) {
+  const el = seatEl(ev.seat);
+  if (el) el.classList.add('is-revealed', 'is-idiot');
+  if (state) {
+    const p = state.seats.find((x) => x.seat === ev.seat);
+    if (p) { p.role = 'idiot'; p.role_name = '白痴'; p.role_camp = 'good'; p.idiot_revealed = true; }
+  }
+  appendLog(`第${ev.round}天 ${ev.seat}号 ${seatName(ev.seat)} 翻开【白痴】身份牌：免除本次放逐，但从此失去投票权`, 'l-system');
+  await waitSkip(420);
 }
 
 async function handleVote(ev) {
@@ -744,8 +843,11 @@ function buildSeats() {
   const wrap = $('#seats');
   wrap.innerHTML = '';
   const chars = Object.fromEntries(meta.characters.map((c) => [c.id, c]));
+  const total = state.seats.length;
+  wrap.classList.toggle('many', total >= 10);
+  const step = 360 / total;
   state.seats.forEach((p, i) => {
-    const angle = (-90 + i * 40) * Math.PI / 180;
+    const angle = (-90 + i * step) * Math.PI / 180;
     const x = 50 + 38 * Math.cos(angle);
     const y = 50 + 36 * Math.sin(angle);
     const c = chars[p.char] || { job: '' };
@@ -779,12 +881,13 @@ function syncSeatsFromState() {
     if (!el) continue;
     el.classList.toggle('is-human', !!p.human);
     el.classList.toggle('is-dead', !p.alive);
+    el.classList.toggle('is-idiot', !!p.idiot_revealed);
     if (p.role) {
       el.classList.add('is-revealed');
       const roleEl = $('.seat-role', el);
-      const camp = p.role === 'wolf' ? 'wolf' : (p.role === 'villager' ? 'villager' : 'god');
+      const camp = p.role_camp === 'wolf' ? 'wolf' : campClass(p.role);
       roleEl.className = 'seat-role ' + camp;
-      roleEl.textContent = p.role_name || p.role;
+      roleEl.textContent = p.idiot_revealed && p.role === 'idiot' ? '白痴·已翻牌' : (p.role_name || p.role);
     }
   }
 }
@@ -793,10 +896,14 @@ function renderHud() {
   if (!state) return;
   $('#phase-label').textContent = state.phase_label || '';
   $('#side-round').textContent = state.finished ? '已结束' : `第 ${state.round} 轮`;
+  const tb = $('.top-board');
+  if (tb && state.board_info) tb.textContent = state.board_info.name || '';
+  const rv = $('#btn-review');
+  if (rv) rv.hidden = !state.finished;
 }
 
 function campClass(role) {
-  if (role === 'wolf') return 'wolf';
+  if (role === 'wolf' || role === 'wolfking') return 'wolf';
   if (role === 'villager') return 'villager';
   return 'god';
 }
@@ -806,8 +913,8 @@ function renderMeCard() {
   const h = state.human;
   const c = meta.characters.find((x) => x.id === h.char) || {};
   let priv = '';
-  if (h.role === 'wolf' && h.teammates) {
-    const mates = h.teammates.map((m) => `${m.seat}号 ${escapeHtml(m.name)}${m.alive ? '' : '（出局）'}`).join('、');
+  if ((h.role === 'wolf' || h.role === 'wolfking') && h.teammates) {
+    const mates = h.teammates.map((m) => `${m.seat}号 ${escapeHtml(m.name)}${m.role_name && m.role_name !== '狼人' ? `（${escapeHtml(m.role_name)}）` : ''}${m.alive ? '' : '（出局）'}`).join('、');
     priv = `<div class="me-private"><b>狼队友</b>：${mates || '无'}</div>`;
   } else if (h.role === 'seer') {
     const checks = (h.checks || []).map((ck) =>
@@ -815,6 +922,16 @@ function renderMeCard() {
     priv = `<div class="me-private"><b>查验记录</b>${checks || '<div>还没有查验过任何人</div>'}</div>`;
   } else if (h.role === 'witch' && h.potions) {
     priv = `<div class="me-private"><b>药水</b>：解药 ${h.potions.antidote ? '✓ 可用' : '✗ 已用'} · 毒药 ${h.potions.poison ? '✓ 可用' : '✗ 已用'}</div>`;
+  } else if (h.role === 'guard') {
+    const g = h.guard || { last: null, history: [] };
+    const lastTxt = g.last ? `${g.last}号 ${escapeHtml(seatName(g.last))}` : '无（空守）';
+    const hist = (g.history || []).map((x) =>
+      `<div>第${x.round}晚 ${x.target ? `守护 ${x.target}号 ${escapeHtml(x.name || '')}` : '空守'}</div>`).join('');
+    priv = `<div class="me-private"><b>上一晚守护</b>：${lastTxt}（不能连续两晚守同一人）${hist}</div>`;
+  } else if (h.role === 'idiot') {
+    priv = h.idiot_revealed
+      ? '<div class="me-private"><b>白痴</b>：已翻牌，留在场上但失去投票权</div>'
+      : '<div class="me-private"><b>白痴</b>：被投票放逐时可翻牌免死（仅一次），之后失去投票权</div>';
   }
   $('#me-card').innerHTML = `
     <div class="me-top">
@@ -873,7 +990,7 @@ function seatCandHtml(cands, opts = {}) {
 
 function confirmReady() {
   if (ui.type === 'vote' || ui.type === 'wolf_kill' || ui.type === 'seer_check') return ui.pick != null;
-  if (ui.type === 'hunter_shoot') return ui.pick != null || ui.skipPicked;
+  if (ui.type === 'hunter_shoot' || ui.type === 'guard') return ui.pick != null || ui.skipPicked;
   if (ui.type === 'witch') {
     if (ui.witchMode === 'save') return true;
     if (ui.witchMode === 'poison') return ui.witchPoison != null;
@@ -903,6 +1020,8 @@ function refreshPickUI() {
   if (btn) btn.disabled = !confirmReady();
   const noneBtn = $('[data-act="hunter-none"]');
   if (noneBtn) noneBtn.classList.toggle('picked', !!ui.skipPicked);
+  const guardNone = $('[data-act="guard-none"]');
+  if (guardNone) guardNone.classList.toggle('picked', !!ui.skipPicked);
 }
 
 function pickCandidate(seat) {
@@ -935,6 +1054,7 @@ function renderNeed(n) {
   if (n.type === 'seer_check') return renderSeerNeed(n);
   if (n.type === 'witch') return renderWitchNeed(n);
   if (n.type === 'hunter_shoot') return renderHunterNeed(n);
+  if (n.type === 'guard') return renderGuardNeed(n);
   $('#dock').innerHTML = '';
 }
 
@@ -999,13 +1119,17 @@ function renderVoteNeed(n) {
 function renderWolfNeed(n) {
   const sug = n.suggestions || {};
   const votes = Object.entries(sug);
-  const sugText = votes.length
-    ? '队友建议：' + votes.map(([seat, target]) => `${seat}号 → ${target}号`).join('，')
-    : '选择今晚要袭击的玩家。';
+  const mates = n.mates || [];
+  const bits = [];
+  if (mates.length) bits.push('狼队友：' + mates.map((m) => `${m}号 ${seatName(m)}`).join('、'));
+  if (votes.length) bits.push('队友建议：' + votes.map(([seat, target]) => `${seat}号 → ${target}号`).join('，'));
+  if (n.self_kill_allowed) bits.push('可以袭击狼队友或自己（自刀）');
+  const sugText = bits.length ? bits.join('；') : '选择今晚要袭击的玩家。';
   const tags = {};
   for (const [seat, target] of votes) {
     tags[target] = tags[target] ? `${tags[target]}·${seat}号` : `${seat}号建议`;
   }
+  for (const m of mates) tags[m] = tags[m] ? `${tags[m]}·自刀` : '自刀';
   $('#dock').innerHTML = `<div class="dock-need">
     <div class="need-head">
       <span class="need-title">${escapeHtml(n.prompt || '狼人请睁眼')}</span>
@@ -1020,6 +1144,28 @@ function renderWolfNeed(n) {
     </div>
   </div>`;
   markSelectable(n.candidates);
+}
+
+function renderGuardNeed(n) {
+  const lastTxt = n.last
+    ? `上一晚你守护了 ${n.last}号 ${escapeHtml(seatName(n.last))}（今晚不能连守同一人）`
+    : '上一晚没有守护任何人（可以自守，也可以空守）。';
+  $('#dock').innerHTML = `<div class="dock-need">
+    <div class="need-head">
+      <span class="need-title">${escapeHtml(n.prompt || '守卫请睁眼')}</span>
+      <span class="need-desc">${lastTxt}</span>
+    </div>
+    <div class="cand-grid">${seatCandHtml(n.candidates)}</div>
+    <div class="dock-actions">
+      <span class="dock-hint">已选择：<b id="pick-label">未选择</b>（同守同救：被守卫守住的人又被女巫救活，则仍然出局）</span>
+      <div class="dock-btns">
+        <button type="button" class="opt-btn" data-act="guard-none">空守</button>
+        <button type="button" class="primary-btn small" id="need-confirm" disabled>确认守护</button>
+      </div>
+    </div>
+  </div>`;
+  markSelectable(n.candidates);
+  refreshPickUI();
 }
 
 function renderSeerNeed(n) {
@@ -1083,10 +1229,11 @@ function renderWitchNeed(n) {
 }
 
 function renderHunterNeed(n) {
+  const rname = n.role_name || '猎人';
   $('#dock').innerHTML = `<div class="dock-need">
     <div class="need-head">
-      <span class="need-title">${escapeHtml(n.prompt || '是否发动猎人技能？')}</span>
-      <span class="need-desc">选择一名存活玩家带走，或选择不开枪；可附一句开枪宣言。</span>
+      <span class="need-title">${escapeHtml(n.prompt || `是否发动${rname}技能？`)}</span>
+      <span class="need-desc">${rname === '狼王' ? '你是狼王：被放逐或被猎人带走时可以开枪带走一名存活玩家（被毒杀时不能开枪）。' : '选择一名存活玩家带走，或选择不开枪（被毒杀时不能开枪）；可附一句开枪宣言。'}</span>
     </div>
     <div class="cand-grid">${seatCandHtml(n.candidates)}</div>
     <div class="dock-options">
@@ -1113,7 +1260,7 @@ function onDockClick(e) {
   const action = act.dataset.act;
   if (action === 'abstain') {
     submitAction({ target: null });
-  } else if (action === 'hunter-none') {
+  } else if (action === 'hunter-none' || action === 'guard-none') {
     ui.pick = null;
     ui.skipPicked = !ui.skipPicked;
     refreshPickUI();
@@ -1148,6 +1295,9 @@ function onDockConfirm() {
     if (!confirmReady()) return;
     const words = ($('#hunter-words')?.value || '').trim();
     submitAction({ target: ui.skipPicked ? null : ui.pick, words });
+  } else if (type === 'guard') {
+    if (!confirmReady()) return;
+    submitAction({ target: ui.skipPicked ? null : ui.pick });
   } else if (type === 'witch') {
     const mode = ui.witchMode;
     if (mode === 'save') submitAction({ save: true, poison: null });
@@ -1179,7 +1329,44 @@ async function submitAction(payload) {
 }
 
 // ------------------------------ 结算 ------------------------------
-function showEndOverlay() {
+function renderReview(review) {
+  const el = $('#end-review');
+  if (!el) return;
+  if (!review || !review.rounds || !review.rounds.length) {
+    el.innerHTML = '<div class="log-empty">暂无复盘数据</div>';
+    return;
+  }
+  const html = [];
+  if (review.secrets && review.secrets.length) {
+    html.push(`<div class="review-secrets">
+      <div class="rv-title">🔍 夜晚隐藏信息速览</div>
+      ${review.secrets.map((t) => `<div class="rv-secret">${escapeHtml(t)}</div>`).join('')}
+    </div>`);
+  }
+  for (const r of review.rounds) {
+    for (const b of r.blocks) {
+      html.push(`<div class="rv-block ${b.kind}">
+        <div class="rv-block-title">${b.kind === 'night' ? '🌙' : '☀️'} ${escapeHtml(b.title)}</div>
+        ${(b.items || []).map((it) => `<div class="rv-item tone-${escapeHtml(it.tone || '')}">
+          <span class="rv-icon">${escapeHtml(it.icon || '')}</span>
+          <span class="rv-text">${escapeHtml(it.text || '')}</span>
+        </div>`).join('')}
+      </div>`);
+    }
+  }
+  el.innerHTML = html.join('');
+}
+
+function switchEndTab(tab) {
+  const cur = tab === 'review' ? 'review' : 'roles';
+  $$('.end-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === cur));
+  const pr = $('#end-panel-roles');
+  const pv = $('#end-panel-review');
+  if (pr) pr.hidden = cur !== 'roles';
+  if (pv) pv.hidden = cur !== 'review';
+}
+
+function showEndOverlay(tab = 'roles') {
   if (!state || !state.finished || !state.winner) return;
   const ov = $('#overlay-end');
   const card = ov.querySelector('.end-card');
@@ -1206,6 +1393,8 @@ function showEndOverlay() {
       <span class="er-role ${camp}">${escapeHtml(p.role_name || role)}</span>`;
     rolesEl.appendChild(div);
   });
+  renderReview(state.review);
+  switchEndTab(tab);
   ov.hidden = false;
 }
 
@@ -1229,6 +1418,8 @@ async function init() {
   $('#btn-leave').addEventListener('click', backToLobby);
   $('#btn-again').addEventListener('click', backToLobby);
   $('#btn-view-table').addEventListener('click', () => { $('#overlay-end').hidden = true; });
+  $('#btn-review').addEventListener('click', () => showEndOverlay('review'));
+  $$('.end-tab').forEach((b) => b.addEventListener('click', () => switchEndTab(b.dataset.tab)));
   $('#dock').addEventListener('click', (e) => {
     if (e.target.closest('#need-confirm')) { onDockConfirm(); return; }
     onDockClick(e);

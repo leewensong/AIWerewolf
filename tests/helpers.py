@@ -29,6 +29,7 @@ class ScriptedAI(LocalAI):
         self.votes = {}                  # seat -> int | 'abstain' | callable(ctx, candidates)
         self.pk_votes = {}               # seat -> int | callable(ctx, candidates)
         self.hunter = {"target": None, "words": "我是猎人，这一枪带走你。"}
+        self.guard_target = None         # None=空守 | int | callable(ctx, candidates, last) -> int|None
         self.speech_text = "我是好人，先听后面的发言，过。"
 
     def _pick(self, spec, ctx, candidates, *extra):
@@ -38,7 +39,13 @@ class ScriptedAI(LocalAI):
 
     def wolf_chat(self, ctx, candidates):
         spec = self.wolf_target
-        t = self._pick(spec, ctx, candidates) if spec is not None else candidates[0]
+        if spec is not None:
+            t = self._pick(spec, ctx, candidates)
+        else:
+            # 默认不刀自己人（自刀需要测试显式指定）
+            mates = {m["seat"] for m in ctx.get("teammates") or []} | {ctx["me"]["seat"]}
+            pool = [c for c in candidates if c not in mates] or list(candidates)
+            t = pool[0] if pool else candidates[0]
         if t not in candidates:
             t = candidates[0]
         return {"target": t, "line": f"我建议刀 {t} 号。"}
@@ -76,6 +83,18 @@ class ScriptedAI(LocalAI):
         v = self._pick(spec, ctx, candidates)
         return {"vote": v if v in candidates else None, "reason": "脚本"}
 
+    def decide_guard(self, ctx, candidates, last=None):
+        spec = self.guard_target
+        if spec is None:
+            t = candidates[0] if candidates else None
+        elif callable(spec):
+            t = spec(ctx, candidates, last)
+        else:
+            t = spec
+        if t is not None and t not in candidates:
+            t = candidates[0] if candidates else None
+        return {"target": t, "reason": "脚本"}
+
     def speak(self, ctx, kind="speech"):
         return self.speech_text
 
@@ -89,12 +108,17 @@ class ScriptedAI(LocalAI):
 
 
 def make_game(roles: list[str], human_seat: int = 9, human_role: str | None = None,
-              ai: ScriptedAI | None = None, sid: str = "test", extra: dict | None = None) -> Game:
-    """按座位布置身份构造一局（默认人类在 9 号）。roles 长度为 9（1 号起）。"""
-    assert len(roles) == 9
-    g = Game.new(sid, "linzhixia", seed=20261222, ai=ai or ScriptedAI())
+              ai: ScriptedAI | None = None, sid: str = "test", extra: dict | None = None,
+              board_id: str | None = None) -> Game:
+    """按座位布置身份构造一局（默认人类在 9 号）。roles 长度即人数（9/10/12），1 号起。"""
+    n = len(roles)
+    if board_id is None:
+        board_id = {9: "9p_yunvlie", 10: "10p_yunvlie", 12: "12p_yunvlieshou"}[n]
+    if human_seat > n:
+        human_seat = n
+    g = Game.new(sid, "linzhixia", seed=20261222, ai=ai or ScriptedAI(), board_id=board_id)
     s = g.s
-    ids = ["linzhixia"] + [c["id"] for c in CHARACTERS if c["id"] != "linzhixia"][:8]
+    ids = ["linzhixia"] + [c["id"] for c in CHARACTERS if c["id"] != "linzhixia"][: n - 1]
     by_id = {c["id"]: c for c in CHARACTERS}
     ordered = list(ids)
     ordered.remove("linzhixia")
@@ -139,6 +163,9 @@ def auto_action(game: Game) -> dict:
     if t == "hunter_shoot":
         r = ai.choose_hunter(ctx, need["candidates"])
         return {"target": r["target"], "words": r["words"]}
+    if t == "guard":
+        r = ai.decide_guard(ctx, need["candidates"], need.get("last"))
+        return {"target": r["target"]}
     raise ValueError(f"未知 need: {t}")
 
 
