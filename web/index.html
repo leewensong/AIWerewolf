@@ -38,6 +38,12 @@
       <div class="board-row" id="board-row"></div>
 
       <div class="grid-head">
+        <h2>选择 AI 引擎</h2>
+        <span id="llm-count">AI 玩家的“大脑”，仅影响本局</span>
+      </div>
+      <div class="llm-row" id="llm-row"></div>
+
+      <div class="grid-head">
         <h2>选择你的形象</h2>
         <span id="lobby-count">12 位角色</span>
       </div>
@@ -96,6 +102,15 @@
 
         <div class="dock-wrap">
           <div class="dock" id="dock"></div>
+          <div class="draft-wrap" id="draft-wrap" hidden>
+            <div class="draft-head">
+              <span class="draft-title">📝 发言草稿</span>
+              <span class="draft-hint" id="draft-hint">还没轮到你发言：可以先把想说的话写在这里，轮到你时会自动带入并发送</span>
+            </div>
+            <textarea id="draft-input" class="dock-input" maxlength="200" rows="2"
+              placeholder="先把想说的话写在这里……（未到你的发言回合，暂时不能发送）"></textarea>
+            <div class="draft-foot"><span class="counter" id="draft-counter">0 / 200</span></div>
+          </div>
         </div>
       </div>
 

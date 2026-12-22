@@ -58,7 +58,7 @@ class Game:
     def new(cls, sid: str, avatar_id: str, llm=None, seed: int | None = None,
             rng: random.Random | None = None, lineup: list[str] | None = None,
             roles: list[str] | None = None, ai: LocalAI | None = None,
-            board_id: str | None = None) -> "Game":
+            board_id: str | None = None, engine: str | None = None) -> "Game":
         if avatar_id not in BY_ID:
             raise GameError("请选择有效的角色")
         board_id = board_id or rules.DEFAULT_BOARD
@@ -109,6 +109,7 @@ class Game:
             "created": time.time(),
             "seed": seed,
             "board": board["id"],
+            "engine": engine or "qwen",
             "round": 1,
             "phase": "night",
             "stage": "night_start",
@@ -541,6 +542,12 @@ class Game:
             for d in deaths:
                 self.emit("death", seat=d["seat"])
         if self.s["hunter_shot"]:
+            # 先判胜负：若最后一个神/民（或最后一狼）已随本夜死亡，游戏立即结束，猎人/狼王不再开枪
+            win = self._winner()
+            if win:
+                self.s["hunter_shot"] = None
+                self._finish(win)
+                return
             self.s["stage"] = "hunter_shot"
             return
         self._after_night_deaths()
@@ -880,6 +887,12 @@ class Game:
         self.narrator(line)
         ds["banished"] = seat
         if p["role"] in ("hunter", "wolfking"):
+            # 先判胜负：放逐已让某一方达成胜利条件（例如猎人/狼王是最后一个神/狼），直接结束，不再开枪
+            win = self._winner()
+            if win:
+                self.s["hunter_shot"] = None
+                self._finish(win)
+                return
             self.s["hunter_shot"] = {"seat": seat, "cause": "day", "next": "after_day"}
             self.s["stage"] = "hunter_shot"
             return
@@ -1284,6 +1297,7 @@ class Game:
         return {
             "sid": s["sid"], "round": s["round"], "phase": s["phase"], "stage": s["stage"],
             "phase_label": self._phase_label(), "board": s["board"],
+            "engine": s.get("engine") or "qwen",
             "board_info": {"id": board["id"], "name": board["name"], "subtitle": board["subtitle"],
                            "players": board["players"], "roles": dict(board["roles"])},
             "seats": seats, "human": human_info,
@@ -1302,6 +1316,7 @@ class Game:
     @classmethod
     def restore(cls, state: dict, llm=None) -> "Game":
         state.setdefault("board", rules.DEFAULT_BOARD)
+        state.setdefault("engine", "qwen")
         state.setdefault("guard", {"last": None, "history": []})
         state.setdefault("idiot", {"revealed": None})
         state.setdefault("nights", [])

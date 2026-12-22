@@ -1,0 +1,150 @@
+{
+  "ok": true,
+  "llm": {
+    "cards": [
+      {
+        "id": "qwen",
+        "name": "Qwen4 本地 默认",
+        "model": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
+        "selected": true
+      },
+      {
+        "id": "deepseek",
+        "name": "DeepSeek 云端",
+        "model": "deepseek-v4.1-flash:1017-cloud",
+        "selected": false
+      }
+    ],
+    "services": "Qwen4 本地 在线 DeepSeek 云端 在线 语音合成 Qwen3-TTS · 在线 语音识别 Qwen3-ASR · 就绪 RealFaceXG 数字人 · 就绪",
+    "selectedAfterClick": true,
+    "topBoard": "9 人局 · 预女猎 · DeepSeek AI"
+  },
+  "draft": {
+    "typedWhileWaiting": true,
+    "wrapVisible": true,
+    "counter": "32 / 200",
+    "canSendWhileWaiting": 0,
+    "prefill": "（草稿）我是五号，先听大家发言，我怀疑二号，因为他一直在带节奏。",
+    "prefillMatchesDraft": true,
+    "micBtn": true
+  },
+  "mic": {
+    "recLabel": "⏹ 停止并识别",
+    "valueAfterAsr": "（草稿）我是五号，先听大家发言，我怀疑二号，因为他一直在带节奏。一号起票，女巫这个力度还是不错的。",
+    "asrAppended": true
+  },
+  "ownSpeech": {
+    "submittedAt": 16144,
+    "sawOwnBusy": "正在准备你的发言语音…（马上播放） 跳过本句 ⏭",
+    "sawOwnReady": "你的发言语音已就绪，正在播放… 跳过本句 ⏭",
+    "wrongLabelDuringOwn": false
+  },
+  "dockLog": [
+    {
+      "dt": 1,
+      "text": "法官正在播报… 跳过本句 ⏭"
+    },
+    {
+      "dt": 214,
+      "text": "预言家请睁眼：选择今晚要查验的玩家 选择一名玩家查验身份（还没有查验记录）。 1 周屿 2 沈晚 3 老钱 4 陈实 5 苏禾 7 海棠 8 糖糖 9 老穆 已选择：未选择 查验"
+    },
+    {
+      "dt": 401,
+      "text": "正在处理你的行动…"
+    },
+    {
+      "dt": 11731,
+      "text": "法官正在播报… 跳过本句 ⏭"
+    },
+    {
+      "dt": 11860,
+      "text": "1号 周屿 正在发言… 跳过本句 ⏭"
+    },
+    {
+      "dt": 11926,
+      "text": "2号 沈晚 正在发言… 跳过本句 ⏭"
+    },
+    {
+      "dt": 11991,
+      "text": "3号 老钱 正在发言… 跳过本句 ⏭"
+    },
+    {
+      "dt": 12059,
+      "text": "4号 陈实 正在发言… 跳过本句 ⏭"
+    },
+    {
+      "dt": 12126,
+      "text": "5号 苏禾 正在发言… 跳过本句 ⏭"
+    },
+    {
+      "dt": 12193,
+      "text": "轮到你（6号）发言 结合前面的发言与你的身份，说出你的判断。 🎤 语音输入 发送发言 可手动输入或点「🎤 语音输入」说话；发送后，你的角色会用你选择的形象与音色把这段话说出来 32 / 200"
+    },
+    {
+      "dt": 16144,
+      "text": "正在发送你的发言…"
+    },
+    {
+      "dt": 25106,
+      "text": "正在准备你的发言语音…（马上播放） 跳过本句 ⏭"
+    },
+    {
+      "dt": 27319,
+      "text": "你的发言语音已就绪，正在播放… 跳过本句 ⏭"
+    }
+  ],
+  "audioCalls": [
+    {
+      "url": "6c0842cd53400f85/audio",
+      "t": 11512,
+      "bytes": 0
+    },
+    {
+      "url": "6c0842cd53400f85/audio",
+      "t": 23260,
+      "bytes": 0
+    },
+    {
+      "url": "6c0842cd53400f85/audio",
+      "t": 23311,
+      "bytes": 0
+    },
+    {
+      "url": "6c0842cd53400f85/audio",
+      "t": 23378,
+      "bytes": 0
+    },
+    {
+      "url": "6c0842cd53400f85/audio",
+      "t": 23444,
+      "bytes": 0
+    },
+    {
+      "url": "6c0842cd53400f85/audio",
+      "t": 23511,
+      "bytes": 0
+    },
+    {
+      "url": "6c0842cd53400f85/audio",
+      "t": 23578,
+      "bytes": 0
+    },
+    {
+      "url": "6c0842cd53400f85/audio",
+      "t": 23644,
+      "bytes": 0
+    },
+    {
+      "url": "api/asr",
+      "t": 27331,
+      "bytes": 109440
+    },
+    {
+      "url": "6c0842cd53400f85/audio",
+      "t": 36658,
+      "bytes": 0
+    }
+  ],
+  "errors": [],
+  "pageErrors": []
+}

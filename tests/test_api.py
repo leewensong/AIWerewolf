@@ -510,5 +510,37 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(roles.count("villager"), 4)
 
 
+    async def test_08_meta_llms_and_engine_binding(self):
+        r = await self.client.get("/api/meta")
+        meta = await r.json()
+        ids = [x["id"] for x in meta["llms"]]
+        self.assertEqual(ids, ["qwen", "deepseek"])
+        self.assertEqual(meta["default_llm"], "qwen")
+        self.assertFalse(meta["asr_enabled"])
+        # 选择 DeepSeek 引擎开局
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "engine": "deepseek"})
+        self.assertEqual(r.status, 200)
+        data = await r.json()
+        self.assertEqual(data["state"]["engine"], "deepseek")
+        sid = data["sid"]
+        r = await self.client.get(f"/api/game/{sid}/state")
+        self.assertEqual((await r.json())["state"]["engine"], "deepseek")
+        # 非法引擎
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "engine": "gpt-99"})
+        self.assertEqual(r.status, 400)
+        self.assertIn("引擎", (await r.json())["error"])
+
+    async def test_09_asr_disabled_and_frontend_hooks(self):
+        r = await self.client.post("/api/asr", data=b"\x00" * 10000)
+        self.assertEqual(r.status, 503)
+        self.assertIn("语音识别", (await r.json())["error"])
+        html = await (await self.client.get("/")).text()
+        for needle in ('id="llm-row"', 'id="draft-input"', 'id="draft-wrap"'):
+            self.assertIn(needle, html)
+        js = await (await self.client.get("/static/app.js")).text()
+        for needle in ("api/asr", "btn-mic", "speakDraft", "draft-input", "renderLlmRow", "eventBusyLabel"):
+            self.assertIn(needle, js)
+
+
 if __name__ == "__main__":
     unittest.main()

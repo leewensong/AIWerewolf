@@ -18,6 +18,9 @@ let state = null;
 let need = null;
 let selectedAvatar = null;
 let selectedBoard = null;
+let selectedLlm = null;
+let speakDraft = '';
+let rec = null;              // 正在录音（语音输入）
 let soundOn = true;
 let ttsAvailable = false;
 let faceReady = false;
@@ -222,6 +225,7 @@ async function streamPCM(ev, pb, withFrames) {
     return false;
   }
   if (!resp.ok || !resp.body) return false;
+  if (ev.mine) setDockBusy('你的发言语音已就绪，正在播放…', true);
   const ctx = audio.ensure();
   const reader = resp.body.getReader();
   pb.trackReader(reader);
@@ -352,7 +356,6 @@ async function playSpeechEvent(ev) {
   if (pb.aborted) { pb.finish(); return; }
   if (!ok) await pb.sleep(Math.min(6000, Math.max(1300, 620 + ev.text.length * 48)));
   pb.finish();
-  if (processing) setDockBusy('AI 玩家正在行动…', true);
 }
 
 async function playNarratorEvent(ev) {
@@ -365,7 +368,6 @@ async function playNarratorEvent(ev) {
   if (pb.aborted) { pb.finish(); return; }
   if (!ok) await pb.sleep(Math.min(4500, Math.max(1100, 520 + ev.text.length * 40)));
   pb.finish();
-  if (processing) setDockBusy('AI 玩家正在行动…', true);
 }
 
 async function waitSkip(ms) {
@@ -422,6 +424,35 @@ function renderLobby() {
     row.appendChild(btn);
   });
   renderBoardUI();
+  renderLlmRow();
+}
+
+function renderLlmRow() {
+  const llms = (meta.llms && meta.llms.length) ? meta.llms : [];
+  selectedLlm = meta.default_llm || (llms[0] && llms[0].id) || null;
+  if (llms.length && !llms.some((x) => x.id === selectedLlm)) selectedLlm = llms[0].id;
+  const row = $('#llm-row');
+  if (!row) return;
+  row.innerHTML = '';
+  llms.forEach((m) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'llm-card';
+    btn.dataset.llm = m.id;
+    btn.innerHTML = `
+      <div class="llm-name">${escapeHtml(m.name)}${m.default ? '<span class="llm-def">默认</span>' : ''}</div>
+      <div class="llm-sub">${escapeHtml(m.desc || '')}</div>
+      <div class="llm-model">${escapeHtml(m.model || '')}</div>`;
+    btn.addEventListener('click', () => { selectedLlm = m.id; renderLlmUI(); });
+    row.appendChild(btn);
+  });
+  renderLlmUI();
+}
+
+function renderLlmUI() {
+  $$('.llm-card').forEach((el) => el.classList.toggle('selected', el.dataset.llm === selectedLlm));
+  const lc = $('#llm-count');
+  if (lc && meta && meta.ai_mode === 'stub') lc.textContent = '当前为启发式测试模式（未接大模型）';
 }
 
 function currentBoard() {
@@ -479,15 +510,21 @@ function renderServices() {
   if (!el) return;
   const h = health || {};
   const llm = h.llm || {};
-  const llmOk = !!llm.ok;
   const llmStub = llm.enabled === false;
+  const engines = Array.isArray(h.llms) ? h.llms : [];
   const ttsOk = !!(h.tts && h.tts.available && h.tts.enabled !== false);
   const f = h.face || {};
-  el.innerHTML = `
-    <div class="svc"><span class="dot ${llmOk ? 'ok' : (llmStub ? 'wait' : 'bad')}"></span>
-      AI 决策<b>${llmOk ? 'Qwen4 · 在线' : (llmStub ? '启发式模式' : '离线')}</b></div>
+  const asr = h.asr || {};
+  const llmRows = engines.length
+    ? engines.map((e) => `<div class="svc"><span class="dot ${e.ok ? 'ok' : 'bad'}"></span>${escapeHtml(e.name || e.id)}<b>${e.ok ? '在线' : '离线'}</b></div>`).join('')
+    : `<div class="svc"><span class="dot ${llm.ok ? 'ok' : (llmStub ? 'wait' : 'bad')}"></span>
+      AI 决策<b>${llm.ok ? 'Qwen4 · 在线' : (llmStub ? '启发式模式' : '离线')}</b></div>`;
+  const asrTxt = asr.ready ? 'Qwen3-ASR · 就绪' : (asr.enabled === false ? '未启用' : (asr.alive ? '加载中…' : '未启动'));
+  el.innerHTML = `${llmRows}
     <div class="svc"><span class="dot ${ttsOk ? 'ok' : 'bad'}"></span>
       语音合成<b>${ttsOk ? 'Qwen3-TTS · 在线' : '不可用'}</b></div>
+    <div class="svc"><span class="dot ${asr.ready ? 'ok' : (asr.alive ? 'wait' : 'bad')}"></span>
+      语音识别<b>${asrTxt}</b></div>
     <div class="svc"><span class="dot ${f.ready ? 'ok' : (f.alive ? 'wait' : 'bad')}"></span>
       RealFaceXG<b>${f.ready ? '数字人 · 就绪' : (f.alive ? '加载中…' : '未启动')}</b></div>`;
 }
@@ -522,11 +559,15 @@ async function startGame() {
   const oldText = btn.textContent;
   btn.textContent = '正在入座…';
   try {
-    const res = await api('POST', 'api/game/new', { avatar: selectedAvatar, board: selectedBoard || undefined });
+    const res = await api('POST', 'api/game/new', {
+      avatar: selectedAvatar, board: selectedBoard || undefined, engine: selectedLlm || undefined,
+    });
     if (!res.ok || res.data.error) throw new Error(res.data.error || '开局失败');
     sid = res.data.sid;
     history.replaceState(null, '', `#g=${sid}`);
     resetGameView();
+    speakDraft = '';
+    persistDraft();
     enterGameScreen();
     applyResponse(res.data);
   } catch (e) {
@@ -547,8 +588,10 @@ function resetGameView() {
   voteChips = new Map();
   ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
   face.person = null;
+  cancelRecording();
   if (face.inited) { try { face.renderer.stop(); } catch (e) {} }
   $('#seats').innerHTML = '';
+  if ($('#draft-wrap')) $('#draft-wrap').hidden = true;
   $('#log').innerHTML = '';
   $('#dock').innerHTML = '';
   $('#overlay-end').hidden = true;
@@ -588,6 +631,7 @@ async function tryResume() {
   state = r.data.state;
   need = r.data.need || null;
   enterGameScreen();
+  loadDraft();
   face.show(state.human.char);
   buildSeats();
   renderMeCard();
@@ -627,11 +671,22 @@ function enqueue(events, cb) {
   if (!processing) processQueue();
 }
 
+function eventBusyLabel(ev) {
+  if (ev.type === 'speech') {
+    if (ev.kind === 'wolf_chat') return `狼队密聊 · ${ev.seat}号 ${ev.name}`;
+    if (ev.mine) return '正在准备你的发言语音…（马上播放）';
+    return `${ev.seat}号 ${ev.name} 正在发言…`;
+  }
+  if (ev.type === 'narrator') return '法官正在播报…';
+  if (ev.type === 'vote') return '投票统计中…';
+  return 'AI 玩家正在行动…';
+}
+
 async function processQueue() {
   processing = true;
-  setDockBusy('AI 玩家正在行动…', true);
   while (queue.length) {
     const ev = queue.shift();
+    setDockBusy(eventBusyLabel(ev), true);
     try {
       await handleEvent(ev);
     } catch (e) {
@@ -897,7 +952,12 @@ function renderHud() {
   $('#phase-label').textContent = state.phase_label || '';
   $('#side-round').textContent = state.finished ? '已结束' : `第 ${state.round} 轮`;
   const tb = $('.top-board');
-  if (tb && state.board_info) tb.textContent = state.board_info.name || '';
+  if (tb && state.board_info) {
+    let txt = state.board_info.name || '';
+    const llm = ((meta && meta.llms) || []).find((x) => x.id === state.engine);
+    if (llm) txt += ` · ${llm.short || llm.name} AI`;
+    tb.textContent = txt;
+  }
   const rv = $('#btn-review');
   if (rv) rv.hidden = !state.finished;
 }
@@ -946,19 +1006,158 @@ function renderMeCard() {
     ${priv}`;
 }
 
+// ------------------------------ 发言草稿（可提前编辑，但未到回合不能发） ------------------------------
+function draftKey() { return `ww_draft_${sid || ''}`; }
+
+function loadDraft() {
+  try { speakDraft = (sid && localStorage.getItem(draftKey())) || ''; } catch (e) { speakDraft = ''; }
+  renderDraftBox();
+}
+
+function persistDraft() {
+  try { if (sid) localStorage.setItem(draftKey(), speakDraft || ''); } catch (e) {}
+}
+
+function renderDraftBox() {
+  const wrap = $('#draft-wrap');
+  if (!wrap) return;
+  // 只要发言输入框还没真正出现在 dock 上（即使在排队播放、或 need 已是发言但轮次未到），草稿框都可用
+  const isSpeakTurn = !!$('#speak-input');
+  const show = !!(state && sid && !state.finished && !isSpeakTurn
+    && $('#screen-game') && $('#screen-game').classList.contains('active'));
+  wrap.hidden = !show;
+  const el = $('#draft-input');
+  if (el && el.value !== speakDraft) el.value = speakDraft;
+  const c = $('#draft-counter');
+  if (c) c.textContent = `${[...(speakDraft || '')].length} / 200`;
+}
+
+// ------------------------------ 语音输入（ASR：录音 → 16k PCM → api/asr） ------------------------------
+function cancelRecording() {
+  if (!rec) return;
+  const r = rec;
+  rec = null;
+  try { r.mr.onstop = null; r.mr.stop(); } catch (e) {}
+  try { r.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+  if (r.btn && r.btn.isConnected) {
+    r.btn.textContent = '🎤 语音输入';
+    r.btn.classList.remove('recording');
+    r.btn.disabled = false;
+  }
+}
+
+async function blobToPcm16k(blob) {
+  const buf = await blob.arrayBuffer();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const dec = new AC();
+  let audioBuf;
+  try { audioBuf = await dec.decodeAudioData(buf); } finally { try { dec.close(); } catch (e) {} }
+  const sr = 16000;
+  const n = Math.max(1, Math.round(audioBuf.duration * sr));
+  const off = new OfflineAudioContext(1, n, sr);
+  const src = off.createBufferSource();
+  src.buffer = audioBuf;
+  src.connect(off.destination);
+  src.start(0);
+  const rendered = await off.startRendering();
+  const f = rendered.getChannelData(0);
+  const i16 = new Int16Array(f.length);
+  for (let i = 0; i < f.length; i++) {
+    const v = Math.max(-1, Math.min(1, f[i]));
+    i16[i] = v < 0 ? v * 32768 : v * 32767;
+  }
+  return i16.buffer;
+}
+
+function appendSpeechText(cur, add, max) {
+  const base = (cur || '').trim();
+  const out = base ? `${base}${/[。！？!?，,.;；]$/.test(base) ? '' : '，'}${add}` : add;
+  const chars = [...out];
+  return chars.length > max ? chars.slice(0, max).join('') : out;
+}
+
+async function toggleMic(input, max, refresh) {
+  if (rec) { try { rec.mr.stop(); } catch (e) {} return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    toast('当前浏览器不支持录音，请用 Chrome / Edge 或手动输入', true);
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    });
+  } catch (e) {
+    toast('无法打开麦克风：' + (e && e.name ? e.name : e), true);
+    return;
+  }
+  const btn = $('#btn-mic');
+  let mime = '';
+  for (const m of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) {
+    if (window.MediaRecorder.isTypeSupported && window.MediaRecorder.isTypeSupported(m)) { mime = m; break; }
+  }
+  let mr;
+  try {
+    mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+  } catch (e) {
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (e2) {}
+    toast('录音初始化失败：' + e.message, true);
+    return;
+  }
+  const cur = { mr, stream, chunks: [], btn, input, t0: Date.now() };
+  rec = cur;
+  mr.ondataavailable = (e) => { if (e.data && e.data.size) cur.chunks.push(e.data); };
+  mr.onstop = async () => {
+    if (rec === cur) rec = null;
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    const secs = (Date.now() - cur.t0) / 1000;
+    if (btn && btn.isConnected) { btn.disabled = true; btn.classList.remove('recording'); btn.textContent = '识别中…'; }
+    try {
+      if (secs < 0.4) throw new Error('录音太短');
+      const blob = new Blob(cur.chunks, { type: mime || 'audio/webm' });
+      const pcm = await blobToPcm16k(blob);
+      if (!pcm || pcm.byteLength < 6400) throw new Error('录音太短');
+      const resp = await fetch('api/asr', {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.error) throw new Error(data.error || '识别失败');
+      const text = String(data.text || '').trim();
+      if (!text) { toast('没有听清你的话，请再说一次', true); return; }
+      const merged = appendSpeechText((input && input.isConnected) ? input.value : speakDraft, text, max || 200);
+      speakDraft = merged;
+      persistDraft();
+      if (input && input.isConnected) { input.value = merged; if (refresh) refresh(); }
+      else renderDraftBox();
+      toast(`已识别：${text.slice(0, 40)}${text.length > 40 ? '…' : ''}`, false, 1800);
+    } catch (e) {
+      toast('语音识别失败：' + (e && e.message ? e.message : e), true);
+    } finally {
+      if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = '🎤 语音输入'; }
+    }
+  };
+  mr.start();
+  if (btn) { btn.textContent = '⏹ 停止并识别'; btn.classList.add('recording'); }
+  toast('正在录音…说完点击「停止并识别」', false, 2200);
+}
+
 // ------------------------------ Dock：空闲 / 人类操作 ------------------------------
 function setDockIdle(text) {
+  cancelRecording();
   ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
   clearSeatHighlights();
   $('#dock').innerHTML = `<div class="dock-idle"><span>${escapeHtml(text)}</span></div>`;
+  renderDraftBox();
 }
 
 function setDockBusy(text, showSkip) {
+  cancelRecording();
   $('#dock').innerHTML = `<div class="dock-idle">
     <span class="spinner"></span>
     <span>${escapeHtml(text)}</span>
     ${showSkip ? '<button type="button" class="skip-btn" data-skip="1">跳过本句 ⏭</button>' : ''}
   </div>`;
+  renderDraftBox();
 }
 
 function clearSeatHighlights() {
@@ -1049,13 +1248,14 @@ function renderNeed(n) {
   clearSeatHighlights();
   ui = { type: n.type, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
   if (n.type === 'speak') return renderSpeakNeed(n);
-  if (n.type === 'vote') return renderVoteNeed(n);
-  if (n.type === 'wolf_kill') return renderWolfNeed(n);
-  if (n.type === 'seer_check') return renderSeerNeed(n);
-  if (n.type === 'witch') return renderWitchNeed(n);
-  if (n.type === 'hunter_shoot') return renderHunterNeed(n);
-  if (n.type === 'guard') return renderGuardNeed(n);
-  $('#dock').innerHTML = '';
+  if (n.type === 'vote') renderVoteNeed(n);
+  else if (n.type === 'wolf_kill') renderWolfNeed(n);
+  else if (n.type === 'seer_check') renderSeerNeed(n);
+  else if (n.type === 'witch') renderWitchNeed(n);
+  else if (n.type === 'hunter_shoot') renderHunterNeed(n);
+  else if (n.type === 'guard') renderGuardNeed(n);
+  else $('#dock').innerHTML = '';
+  renderDraftBox();
 }
 
 function renderSpeakNeed(n) {
@@ -1073,11 +1273,14 @@ function renderSpeakNeed(n) {
     </div>
     <div class="dock-input-row">
       <textarea class="dock-input" id="speak-input" maxlength="${max}"
-        placeholder="输入你的发言（${min}–${max} 字），例如：我是 ${n.seat || ''} 号，我觉得……"></textarea>
-      <button type="button" class="primary-btn small" id="need-confirm" disabled>发送发言</button>
+        placeholder="输入你的发言（${min}–${max} 字），例如：我是 ${n.seat || ''} 号，我觉得……">${escapeHtml(speakDraft || '')}</textarea>
+      <div class="dock-input-btns">
+        <button type="button" class="mic-btn" id="btn-mic" title="语音输入：点击开始录音，再点一次停止并自动转成文字">🎤 语音输入</button>
+        <button type="button" class="primary-btn small" id="need-confirm" disabled>发送发言</button>
+      </div>
     </div>
     <div class="dock-actions">
-      <span class="dock-hint">发送后，你的角色会用你选择的形象与音色把这段话<b>说出来</b></span>
+      <span class="dock-hint" id="speak-hint">可手动输入或点「🎤 语音输入」说话；发送后，你的角色会用你选择的形象与音色把这段话<b>说出来</b></span>
       <span class="counter" id="speak-counter">0 / ${max}</span>
     </div>
   </div>`;
@@ -1090,8 +1293,12 @@ function renderSpeakNeed(n) {
     counter.classList.toggle('warn', len > max);
     btn.disabled = len < min || len > max;
   };
-  input.addEventListener('input', refresh);
-  btn.addEventListener('click', () => submitAction({ text: input.value }));
+  input.addEventListener('input', () => { speakDraft = input.value; persistDraft(); refresh(); });
+  if (input.value) refresh();
+  const mic = $('#btn-mic');
+  if (mic) mic.addEventListener('click', () => toggleMic(input, max, refresh));
+  btn.addEventListener('click', () => { speakDraft = input.value; submitAction({ text: input.value }); });
+  renderDraftBox();
   setTimeout(() => input.focus(), 30);
 }
 
@@ -1311,8 +1518,10 @@ function onDockConfirm() {
 async function submitAction(payload) {
   if (!sid || !state) return;
   clearSeatHighlights();
+  cancelRecording();
   ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
-  setDockBusy('正在处理你的行动…', false);
+  const isText = !!(payload && typeof payload.text === 'string');
+  setDockBusy(isText ? '正在发送你的发言…' : '正在处理你的行动…', false);
   const res = await api('POST', `api/game/${sid}/action`, { ...payload, version: state.version });
   if (!res.ok || res.data.error) {
     toast(res.data.error || '操作失败', true);
@@ -1325,6 +1534,7 @@ async function submitAction(payload) {
     }
     return;
   }
+  if (isText) { speakDraft = ''; persistDraft(); }
   applyResponse(res.data);
 }
 
@@ -1396,6 +1606,7 @@ function showEndOverlay(tab = 'roles') {
   renderReview(state.review);
   switchEndTab(tab);
   ov.hidden = false;
+  renderDraftBox();
 }
 
 // ------------------------------ 规则弹窗 ------------------------------
@@ -1424,6 +1635,15 @@ async function init() {
     if (e.target.closest('#need-confirm')) { onDockConfirm(); return; }
     onDockClick(e);
   });
+  const draftEl = $('#draft-input');
+  if (draftEl) {
+    draftEl.addEventListener('input', () => {
+      speakDraft = draftEl.value;
+      const c = $('#draft-counter');
+      if (c) c.textContent = `${[...speakDraft].length} / 200`;
+      persistDraft();
+    });
+  }
 
   try {
     const r = await api('GET', 'api/meta');

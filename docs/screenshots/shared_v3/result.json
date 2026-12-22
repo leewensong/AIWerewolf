@@ -1,0 +1,292 @@
+{
+ "lobby": {
+  "entryHrefAttr": "werewolf/",
+  "entryAbs": "http://127.0.0.1:8082/webharness_jubensha/werewolf/",
+  "navHrefAttr": "werewolf/",
+  "navAbs": "http://127.0.0.1:8082/webharness_jubensha/werewolf/",
+  "htmlHas8090": false
+ },
+ "wolf": {
+  "url": "http://127.0.0.1:8082/webharness_jubensha/werewolf/",
+  "title": "AI 狼人杀 · RealFaceXG",
+  "cards": 12,
+  "thumbsOk": 12,
+  "services": "Qwen4 本地 在线 DeepSeek 云端 在线 语音合成 Qwen3-TTS · 在线 语音识别 Qwen3-ASR · 就绪 RealFaceXG 数字人 · 就绪",
+  "boards": [
+   {
+    "id": "9p_yunvlie",
+    "name": "9 人局 · 预女猎",
+    "selected": true
+   },
+   {
+    "id": "10p_yunvlie",
+    "name": "10 人局 · 预女猎",
+    "selected": false
+   },
+   {
+    "id": "12p_yunvlieshou",
+    "name": "12 人局 · 预女猎守",
+    "selected": false
+   },
+   {
+    "id": "12p_yunvliebai",
+    "name": "12 人局 · 预女猎白",
+    "selected": false
+   },
+   {
+    "id": "12p_langwang_shouwei",
+    "name": "12 人局 · 狼王守卫",
+    "selected": false
+   }
+  ],
+  "boardPicked": "12p_langwang_shouwei",
+  "lobbyEyebrow": "12 人局 · 三狼一狼王四神四民",
+  "lobbyChips": 4,
+  "startBtnText": "以 林知夏 入座 · 12 人局",
+  "seats": 12,
+  "topBoard": "12 人局 · 狼王守卫 · Qwen4 AI",
+  "midProbe": {
+   "audioCount": 4,
+   "bytes": 2304000,
+   "wsReceived": 176,
+   "faceTime": "11.28",
+   "stageName": "老钱",
+   "stageText": "各位好，我是1号老钱。昨晚平安夜，没有倒牌，我保守讲有两种可能，一是女巫把救人药用了，救了对面刀的人，二是狼人空刀在试探。我个人觉得第一种可能性更大一些。我现在是纯平民，没有任何额外信息，接下来我会仔细听后面几位玩家的发言，特别是看有没有人",
+   "logLines": 5
+  },
+  "finished": true,
+  "endTabs": 2,
+  "reviewBtnVisible": true,
+  "reviewText": "🔍 夜晚隐藏信息速览\n第1夜狼人刀了 1号 老钱\n第2夜狼人刀了 9号 周屿\n第3夜狼人刀了 1号 老钱\n第4夜狼人刀了 6号 陈实\n第1夜女巫救了 1号 老钱\n🌙 第 1 夜\n🐺\n狼队决定袭击 1号 老钱；队友密聊：2号→1号、3号→9号、4号→6号、11号→5号\n🛡\n守卫守护了 10号 阿凯\n🧪\n女巫使用解药救下了 1号 老钱\n👁\n预言家查验了 9号 周屿 → 好人\n☀\n天亮了：昨晚是平安夜\n☀️ 第 1 天\n🗳\n投票：1号→8号、2号→8号、3号→8号、4号→8号、5号→8号、6号→8号、7号→8号、8号→9号、9号→8号、10号→8号、11号→8号、12号弃票\n⚖\n8号 顾青 被投票放逐出局（身份：女巫）\n🌙 第 2 夜\n🐺\n狼队决定袭击 9号 周屿；队友密聊：2号→9号、3号→5号、4号→9号、11号→9号\n🛡\n守卫守护了 5号 苏禾\n🧪\n女巫已出局，本夜没有用药\n👁\n预言家查验了 3号 沈晚 → 狼人\n☀\n天亮了，昨晚出局：9号 周屿（被狼人袭击）\n☀️ 第 2 天\n🗳\n投票：1号→12号、2号→12号、3号→12号、4号→12号、5号→12号、6号→12号、7号→12号、10号→12号、11号→12号、12号弃票\n⚖\n12号 林知夏 被投票放逐出局（身份：预言家）\n🌙 第 3 夜\n🐺\n狼队决定袭击 1号 老钱；队友密聊：2号→1号、3号→1号、4号→1号、11号→1号\n🛡\n守卫守护了 11号 糖糖\n🧪\n女巫已出局，本夜没有用药\n👁\n预言家已出局，本夜没有查验\n☀\n天亮了，昨晚出局：1号 老钱（被狼人袭击）\n☀️ 第 3 天\n🗳\n投票：2号→6号、3号→2号、4号→6号、5号→2号、6号→2号、7号→2号、10号→2号、11号→2号\n⚖\n2号 海棠 被投票放逐出局（身份：狼王）\n🔫\n2号 海棠（狼王）开枪带走了 5号 苏禾\n🌙 第 4 夜\n🐺\n狼队决定袭击 6号 陈实；队友密聊：3号→6号、4号→6号、11号→6号\n🛡\n守卫守护了 10号 阿凯\n🧪\n女巫已出局，本夜没有用药\n👁\n预言家已出局，本夜没有查验\n☀\n天亮了，昨晚出局：6号 陈实（被狼人袭击）\n☀️ 第 4 天\n🗳\n投票：3号→7号、4号→7号、7号→11号、10号→11号、11号→7号\n⚖\n7号 老穆 被投票放逐出局（身份：平民）",
+  "reviewBlocks": 8,
+  "reviewSecrets": 5,
+  "faceTimeSamples": [
+   {
+    "bin": 178,
+    "txt": 0,
+    "bytes": 4924023,
+    "texts": []
+   },
+   {
+    "bin": 0,
+    "txt": 0,
+    "bytes": 0,
+    "texts": []
+   },
+   {
+    "bin": 0,
+    "txt": 0,
+    "bytes": 0,
+    "texts": []
+   },
+   {
+    "bin": 0,
+    "txt": 0,
+    "bytes": 0,
+    "texts": []
+   },
+   {
+    "bin": 147,
+    "txt": 0,
+    "bytes": 4880266,
+    "texts": []
+   },
+   {
+    "bin": 0,
+    "txt": 0,
+    "bytes": 0,
+    "texts": []
+   }
+  ],
+  "stats": {
+   "speaks": 3,
+   "votes": 0,
+   "skips": 70,
+   "confirms": 2,
+   "seer": 0,
+   "wolf": 0,
+   "guards": 0,
+   "elapsedS": 126
+  },
+  "logLines": 70,
+  "stageTextLast": "游戏结束，狼人阵营胜利！所有平民已出局（屠民）。",
+  "faceTime": "11.28",
+  "totalRequests": 178,
+  "audioUrls": [
+   "api/game/31c63b0bb8e6cc27/audio",
+   "api/game/31c63b0bb8e6cc27/audio",
+   "api/game/31c63b0bb8e6cc27/audio",
+   "api/game/31c63b0bb8e6cc27/audio",
+   "api/game/31c63b0bb8e6cc27/audio",
+   "api/game/31c63b0bb8e6cc27/audio",
+   "api/game/31c63b0bb8e6cc27/audio",
+   "api/game/31c63b0bb8e6cc27/audio",
+   "api/game/31c63b0bb8e6cc27/audio",
+   "api/game/31c63b0bb8e6cc27/audio",
+   "api/game/31c63b0bb8e6cc27/audio"
+  ]
+ },
+ "audio": [
+  {
+   "url": "api/game/31c63b0bb8e6cc27/audio",
+   "status": 200,
+   "bytes": 126720,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/31c63b0bb8e6cc27/audio",
+   "status": 200,
+   "bytes": 134400,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/31c63b0bb8e6cc27/audio",
+   "status": 200,
+   "bytes": 188160,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/31c63b0bb8e6cc27/audio",
+   "status": 200,
+   "bytes": 1854720,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/31c63b0bb8e6cc27/audio",
+   "status": 200,
+   "bytes": 1267200,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/31c63b0bb8e6cc27/audio",
+   "status": 200,
+   "bytes": 1251840,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/31c63b0bb8e6cc27/audio",
+   "status": 200,
+   "bytes": 1532160,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/31c63b0bb8e6cc27/audio",
+   "status": 200,
+   "bytes": 222720,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/31c63b0bb8e6cc27/audio",
+   "status": 200,
+   "bytes": 165120,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/31c63b0bb8e6cc27/audio",
+   "status": 200,
+   "bytes": 1770240,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/31c63b0bb8e6cc27/audio",
+   "status": 200,
+   "bytes": 1463040,
+   "type": "audio/L16; rate=24000; channels=1"
+  }
+ ],
+ "ws": [
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "bin": 178,
+   "txt": 0,
+   "bytes": 4924023,
+   "firstMs": 25427,
+   "texts": []
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "bin": 0,
+   "txt": 0,
+   "bytes": 0,
+   "firstMs": null,
+   "texts": []
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "bin": 0,
+   "txt": 0,
+   "bytes": 0,
+   "firstMs": null,
+   "texts": []
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "bin": 0,
+   "txt": 0,
+   "bytes": 0,
+   "firstMs": null,
+   "texts": []
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "bin": 147,
+   "txt": 0,
+   "bytes": 4880266,
+   "firstMs": 60429,
+   "texts": []
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "bin": 0,
+   "txt": 0,
+   "bytes": 0,
+   "firstMs": null,
+   "texts": []
+  }
+ ],
+ "outside": [],
+ "bad": [],
+ "pageErrors": [],
+ "consoleErrors": [],
+ "steps": [],
+ "abortedAudio": 53,
+ "playwrightWs": [
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "sent": 263,
+   "received": 178,
+   "closed": true
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "sent": 6,
+   "received": 0,
+   "closed": true
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "sent": 6,
+   "received": 0,
+   "closed": true
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "sent": 6,
+   "received": 0,
+   "closed": true
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "sent": 237,
+   "received": 147,
+   "closed": true
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "sent": 6,
+   "received": 0,
+   "closed": true
+  }
+ ],
+ "ok": true
+}

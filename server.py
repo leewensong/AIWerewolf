@@ -25,9 +25,9 @@ if str(ROOT) not in sys.path:
 
 from engine import roster, rules  # noqa: E402
 from engine.game import ConflictError, Game, GameError  # noqa: E402
-from engine.llm import LLMClient  # noqa: E402
+from engine.llm import DEFAULT_ENGINE, LLMClient, engine_specs, get_engine  # noqa: E402
 from engine.tts import TtsClient, tts_text  # noqa: E402
-from workers.manager import FaceWorker  # noqa: E402
+from workers.manager import AsrWorker, FaceWorker  # noqa: E402
 
 LOG = logging.getLogger("werewolf")
 SESSIONS_DIR = ROOT / "data" / "sessions"
@@ -40,10 +40,17 @@ RULES_MD = (ROOT / "docs" / "游戏规则.md").read_text(encoding="utf-8") if (R
 
 
 class GameStore:
-    def __init__(self, llm):
+    def __init__(self, llm, engines: dict | None = None):
         self.llm = llm
+        self.engines = engines or {}
         self.games: dict[str, Game] = {}
         self.locks: dict[str, asyncio.Lock] = {}
+
+    def llm_for(self, engine_id: str | None):
+        """按对局绑定的引擎取 LLM 客户端（未知/缺省回落到默认引擎）。"""
+        if engine_id and engine_id in self.engines:
+            return self.engines[engine_id]
+        return self.llm
 
     def lock(self, sid: str) -> asyncio.Lock:
         if sid not in self.locks:
@@ -60,7 +67,7 @@ class GameStore:
             return None
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
-            game = Game.restore(state, llm=self.llm)
+            game = Game.restore(state, llm=self.llm_for(state.get("engine")))
         except Exception as exc:  # noqa: BLE001
             LOG.warning("读取对局存档失败 %s: %s", sid, exc)
             return None
@@ -292,6 +299,10 @@ async def api_meta(request):
         "default_board": rules.DEFAULT_BOARD,
         "rules_md": RULES_MD,
         "ai_mode": "llm" if request.app["llm_client"] else "stub",
+        "llms": [{"id": sp["id"], "name": sp["name"], "short": sp["short"], "model": sp["model"],
+                  "desc": sp["desc"], "default": sp["id"] == DEFAULT_ENGINE} for sp in engine_specs()],
+        "default_llm": DEFAULT_ENGINE,
+        "asr_enabled": bool(request.app["asr"].enabled),
     })
 
 
@@ -309,11 +320,23 @@ async def api_health(request):
         llm_health["enabled"] = True
     tts: TtsClient = app["tts"]
     tts_health = {"enabled": app["tts_enabled"], **(await asyncio.to_thread(tts.health) if app["tts_enabled"] else {"available": False})}
+    engines: list[dict] = []
+    if app.get("llm_engines"):
+        for sp in engine_specs():
+            client = app["llm_engines"].get(sp["id"])
+            if client is None:
+                continue
+            h = await asyncio.to_thread(client.health)
+            engines.append({"id": sp["id"], "name": sp["name"], "model": sp["model"],
+                            "ok": bool(h.get("ok") and h.get("has_model", True)),
+                            "latency_ms": h.get("latency_ms"), "error": h.get("error")})
     data = {
         "ok": True,
         "llm": llm_health,
+        "llms": engines,
         "tts": tts_health,
         "face": app["face"].status(),
+        "asr": app["asr"].status(),
         "sessions": len(app["store"].games),
     }
     app["_health_cache"] = {"t": now, "data": data}
@@ -332,9 +355,16 @@ async def api_new_game(request):
         board_id = rules.DEFAULT_BOARD
     if not isinstance(board_id, str) or board_id not in rules.BOARDS:
         return err("请选择有效的版型")
+    engine = body.get("engine") if isinstance(body, dict) else None
+    if engine in (None, ""):
+        engine = DEFAULT_ENGINE
+    if not isinstance(engine, str) or get_engine(engine) is None:
+        return err("请选择有效的 AI 引擎")
+    store: GameStore = app["store"]
+    llm = store.llm_for(engine)
     sid = secrets.token_hex(8)
     try:
-        game = await asyncio.to_thread(Game.new, sid, avatar, app["llm_client"], board_id=board_id)
+        game = await asyncio.to_thread(Game.new, sid, avatar, llm, board_id=board_id, engine=engine)
     except GameError as exc:
         return err(str(exc))
     try:
@@ -407,6 +437,35 @@ async def api_action(request):
         store.save(game)
         schedule_prefetch(request.app, sid, res["events"])
         return ok({"sid": sid, **res})
+
+
+async def api_asr(request):
+    """玩家语音识别：接收前端解码好的 16kHz 单声道 PCM16（或 WAV），转发给本地 ASR worker。"""
+    app = request.app
+    asr: AsrWorker = app["asr"]
+    if not asr.enabled:
+        return err("语音识别未启用", 503)
+    if not asr.ready:
+        return err("语音识别服务正在启动，请稍后再试", 503)
+    try:
+        body = await request.read()
+    except Exception:  # noqa: BLE001
+        return err("音频读取失败")
+    if not body or len(body) < 6400:  # < 0.2s
+        return err("录音太短，请按住说完整一句话")
+    if len(body) > 16 * 1024 * 1024:
+        return err("录音过长，请控制在 60 秒以内")
+    try:
+        async with app["http"].post(asr.base_url + "/asr", data=body,
+                                    timeout=ClientTimeout(total=120)) as r:
+            data = await r.json()
+            status = r.status
+    except Exception as exc:  # noqa: BLE001
+        LOG.warning("ASR 请求失败: %s", exc)
+        return err("语音识别服务暂时不可用", 502)
+    if status != 200:
+        return err(data.get("error") or "语音识别失败", 502)
+    return ok({"text": data.get("text") or "", "duration": data.get("duration")})
 
 
 async def api_audio(request):
@@ -538,11 +597,15 @@ async def proxy_chat_frames(request):
 # ---------------------------------------------------------------------- 生命周期
 async def on_startup(app):
     app["http"] = ClientSession()
-    app["store"] = GameStore(app["llm_client"])
+    app["store"] = GameStore(app["llm_client"], app.get("llm_engines") or {})
     face: FaceWorker = app["face"]
     if face.enabled:
         await asyncio.to_thread(face.start)
         LOG.info("face worker 启动中（日志：%s）", face.log_file)
+    asr: AsrWorker = app["asr"]
+    if asr.enabled:
+        await asyncio.to_thread(asr.start)
+        LOG.info("asr worker 启动中（日志：%s）", asr.log_file)
     if app["tts_enabled"]:
         app["audio_jobs"].start()
     if app["tts_enabled"] and app["prewarm"]:
@@ -566,18 +629,32 @@ async def on_cleanup(app):
         jobs.stop()
     face: FaceWorker = app["face"]
     face.stop()
+    asr: AsrWorker = app["asr"]
+    asr.stop()
     http: ClientSession | None = app.get("http")
     if http and not http.closed:
         await http.close()
 
 
-def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tts_url=None):
-    app = web.Application(client_max_size=1024 * 1024)
+def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tts_url=None,
+              asr_enabled=False):
+    app = web.Application(client_max_size=16 * 1024 * 1024)
     app["llm_client"] = llm_client
+    engines: dict[str, LLMClient] = {}
+    if llm_client is not None:
+        engines[DEFAULT_ENGINE] = llm_client
+        for sp in engine_specs():
+            if sp["id"] not in engines:
+                try:
+                    engines[sp["id"]] = LLMClient.for_engine(sp["id"])
+                except Exception:  # noqa: BLE001
+                    pass
+    app["llm_engines"] = engines
     app["tts_enabled"] = tts_enabled
     app["tts"] = TtsClient(tts_url)
     app["audio_jobs"] = AudioJobs(app["tts"], enabled=tts_enabled)
     app["face"] = FaceWorker(enabled=face_enabled)
+    app["asr"] = AsrWorker(enabled=asr_enabled)
     app["prewarm"] = prewarm
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)
@@ -597,6 +674,7 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app.router.add_post("/api/game/{sid}/advance", api_advance)
     app.router.add_post("/api/game/{sid}/action", api_action)
     app.router.add_post("/api/game/{sid}/audio", api_audio)
+    app.router.add_post("/api/asr", api_asr)
     return app
 
 
@@ -609,6 +687,7 @@ def main():
     parser.add_argument("--stub", action="store_true", help="不调用 LLM，使用启发式 AI（测试用）")
     parser.add_argument("--no-face", action="store_true", help="不启动 RealFaceXG worker")
     parser.add_argument("--no-tts", action="store_true", help="关闭 TTS 接口")
+    parser.add_argument("--no-asr", action="store_true", help="关闭 ASR 语音识别 worker")
     parser.add_argument("--prewarm", action="store_true", help="启动时预热旁白音色")
     args = parser.parse_args()
 
@@ -617,8 +696,10 @@ def main():
     llm_client = None if stub else LLMClient()
     tts_enabled = not args.no_tts and os.environ.get("WEREWOLF_TTS", "1") != "0"
     face_enabled = not args.no_face and os.environ.get("WEREWOLF_FACE", "1") != "0"
+    asr_enabled = not args.no_asr and os.environ.get("WEREWOLF_ASR", "1") != "0"
     app = build_app(llm_client, tts_enabled=tts_enabled, face_enabled=face_enabled,
-                    prewarm=args.prewarm, tts_url=os.environ.get("WEREWOLF_TTS_URL"))
+                    prewarm=args.prewarm, tts_url=os.environ.get("WEREWOLF_TTS_URL"),
+                    asr_enabled=asr_enabled)
     if args.unix_socket:
         sock_path = Path(args.unix_socket)
         sock_path.parent.mkdir(parents=True, exist_ok=True)

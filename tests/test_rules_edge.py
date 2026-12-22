@@ -1,0 +1,118 @@
+# -*- coding: utf-8 -*-
+"""本轮修复/新增逻辑的单元测试：
+- 规则：开枪前先判胜负（最后一个神/狼出局时立即结束，猎人/狼王不再开枪）
+- AI 引擎选择：engine_specs / DeepSeek reasoning_effort / 会话绑定 engine
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from helpers import STD_ROLES, ScriptedAI, drive, make_game, submit
+from test_boards_review import WOLFKING_ROLES, drive_to_need
+
+from engine import llm as llm_mod
+from engine.game import Game
+
+
+class TestWinBeforeShot(unittest.TestCase):
+    def test_last_god_hunter_killed_at_night(self):
+        ai = ScriptedAI()
+        ai.wolf_target = 4                                  # 第1夜刀预言家(4)
+        ai.votes = {s: 5 for s in range(1, 10) if s != 9}   # 第1天放逐女巫(5)
+        ai.hunter = {"target": 1, "words": "我是猎人，带走 1 号。"}
+        g = make_game(STD_ROLES, human_seat=9, ai=ai)
+        g.advance()
+        drive_to_need(g, "vote", round_no=1)
+        ai.wolf_target = 6                                  # 第2夜刀最后一个神——猎人(6)
+        submit(g, {"target": 5})                            # 放逐女巫 → 进入第2夜
+        # 提交后服务端一路推进到下一个人类操作点：第2夜猎人出局即应直接终局
+        self.assertTrue(g.s["finished"])
+        self.assertEqual(g.s["winner"]["side"], "wolf")
+        self.assertIn("屠神", g.s["winner"]["reason"])
+        self.assertIsNone(g.s["need"])
+        self.assertIsNone(g.s["hunter_shot"])
+        self.assertEqual(g.s["hunter_shots"], [])
+        self.assertTrue(g.player(1)["alive"])               # 猎人没有机会开枪带走 1 号
+        self.assertFalse(any(ev["type"] == "hunter_shot" for ev in g.events))
+
+    def test_last_god_hunter_banished_ends_immediately(self):
+        """第2天：只剩猎人一个神，被投票放逐 → 狼人屠神立即结束，不开枪。"""
+        ai = ScriptedAI()
+        ai.wolf_target = 5                                  # 第1夜刀女巫(5)
+        ai.votes = {s: 4 for s in range(1, 10) if s != 9}   # 第1天放逐预言家(4)
+        ai.hunter = {"target": 1, "words": "我是猎人，带走 1 号。"}
+        g = make_game(STD_ROLES, human_seat=9, ai=ai)
+        g.advance()
+        drive_to_need(g, "vote", round_no=1)
+        ai.wolf_target = 7                                  # 第2夜刀平民(7)
+        submit(g, {"target": 4})                            # 放逐预言家 → 第2夜刀 7 号 → 第2天发言
+        self.assertEqual(g.alive_seats(), [1, 2, 3, 6, 8, 9])
+        ai.votes = {s: 6 for s in range(1, 10) if s not in (6, 7, 9)}
+        drive_to_need(g, "vote", round_no=2)
+        submit(g, {"target": 6})                            # 放逐猎人（最后一个神）
+        self.assertTrue(g.s["finished"])
+        self.assertEqual(g.s["winner"]["side"], "wolf")
+        self.assertIsNone(g.s["hunter_shot"])
+        self.assertEqual(g.s["hunter_shots"], [])
+        self.assertTrue(g.player(1)["alive"])
+        self.assertFalse(any(ev["type"] == "hunter_shot" for ev in g.events))
+
+    def test_hunter_still_shoots_when_gods_remain(self):
+        """对照：还有别的神在场时，猎人夜里被刀照常开枪。"""
+        ai = ScriptedAI()
+        ai.wolf_target = 6                                  # 第1夜刀猎人(6)，预言家/女巫都活着
+        ai.hunter = {"target": 1, "words": "我是猎人，带走 1 号。"}
+        g = make_game(STD_ROLES, human_seat=9, ai=ai)
+        g.advance()
+        drive(g, until=lambda x: len(x.s["hunter_shots"]) >= 1 or x.s["finished"], max_steps=80)
+        self.assertEqual(len(g.s["hunter_shots"]), 1)
+        self.assertFalse(g.player(1)["alive"])
+        self.assertEqual(g.player(1)["death"]["causes"], ["hunter"])
+
+    def test_wolfking_last_wolf_banished_no_shot(self):
+        """12 人狼王守卫局：狼队友全出局后，狼王被放逐 → 好人胜利立即结束，狼王不能开枪。"""
+        ai = ScriptedAI()
+        ai.hunter = {"target": 5, "words": "我是狼王，带走 5 号。"}
+        g = make_game(WOLFKING_ROLES, human_seat=12, ai=ai)
+        for s in (1, 2, 3):
+            p = g.player(s)
+            p["alive"] = False
+            p["death"] = {"round": 1, "phase": "day", "causes": ["vote"]}
+        g.s["day_state"] = {"banished": None}
+        g._banish(4)
+        self.assertTrue(g.s["finished"])
+        self.assertEqual(g.s["winner"]["side"], "good")
+        self.assertIsNone(g.s["hunter_shot"])
+        self.assertEqual(g.s["hunter_shots"], [])
+        self.assertTrue(g.player(5)["alive"])
+
+
+class TestLLMEngines(unittest.TestCase):
+    def test_engine_specs(self):
+        specs = llm_mod.engine_specs()
+        self.assertEqual([s["id"] for s in specs], ["qwen", "deepseek"])
+        ds = llm_mod.get_engine("deepseek")
+        self.assertEqual(ds["reasoning_effort"], "none")
+        self.assertIn("deepseek", ds["model"])
+        self.assertIsNone(llm_mod.get_engine("nope"))
+
+    def test_deepseek_payload_disables_thinking(self):
+        c = llm_mod.LLMClient.for_engine("deepseek")
+        p = c._payload([{"role": "user", "content": "hi"}], 0.8, 100)
+        self.assertEqual(p["reasoning_effort"], "none")
+        self.assertEqual(p["model"], c.model)
+        self.assertTrue(p["model"])
+        q = llm_mod.LLMClient.for_engine("qwen")
+        self.assertNotIn("reasoning_effort", q._payload([], 0.8, 100))
+
+    def test_game_binds_engine(self):
+        g = Game.new("eng1", "linzhixia", seed=3, engine="deepseek")
+        self.assertEqual(g.view()["engine"], "deepseek")
+        self.assertEqual(Game.restore(g.snapshot()).view()["engine"], "deepseek")
+        g2 = Game.new("eng2", "linzhixia", seed=3)
+        self.assertEqual(g2.view()["engine"], "qwen")
+
+
+if __name__ == "__main__":
+    unittest.main()
