@@ -94,9 +94,9 @@ class TestLLMEngines(unittest.TestCase):
         self.assertEqual([s["id"] for s in specs], ["qwen", "deepseek"])
         self.assertEqual(llm_mod.DEFAULT_ENGINE, "deepseek")
         ds = llm_mod.get_engine("deepseek")
-        self.assertEqual(ds["reasoning_effort"], "max")       # 缺省开 thinking，思考强度最高
+        self.assertEqual(ds["reasoning_effort"], "medium")    # 缺省开 thinking，思考强度「中」
         self.assertEqual(ds["model"], "deepseek-v4.1-flash:1214-cloud")
-        self.assertIn("Max", ds["desc"])
+        self.assertIn("Medium", ds["desc"])
         self.assertGreaterEqual(ds["timeout"], 60)
         self.assertIsNone(llm_mod.get_engine("nope"))
 
@@ -132,14 +132,14 @@ class TestLLMEngines(unittest.TestCase):
             with self.assertRaises(llm_mod.LLMError):
                 c.complete([{"role": "user", "content": "hi"}], temperature=0.1, max_tokens=10)
 
-    def test_deepseek_payload_thinking_max(self):
+    def test_deepseek_payload_thinking_default_medium(self):
         c = llm_mod.LLMClient.for_engine("deepseek")
         p = c._payload([{"role": "user", "content": "hi"}], 0.8, 100)
-        self.assertEqual(p["reasoning_effort"], "max")
+        self.assertEqual(p["reasoning_effort"], "medium")
         self.assertEqual(p["model"], c.model)
         self.assertIn("1214", p["model"])
         # 开 thinking 时要在正文预算上追加思考预算，否则思考吃光 token 正文为空
-        self.assertEqual(p["max_tokens"], 100 + llm_mod.THINKING_EXTRA_TOKENS["max"])
+        self.assertEqual(p["max_tokens"], 100 + llm_mod.THINKING_EXTRA_TOKENS["medium"])
         q = llm_mod.LLMClient.for_engine("qwen")
         self.assertNotIn("reasoning_effort", q._payload([], 0.8, 100))
         self.assertEqual(q._payload([], 0.8, 100)["max_tokens"], 100)

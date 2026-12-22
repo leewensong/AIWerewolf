@@ -570,7 +570,7 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(ds["model"], "deepseek-v4.1-flash:1214-cloud")
         self.assertTrue(ds["default"])
         self.assertIn("1214", ds["name"])
-        self.assertIn("Max", ds["desc"])
+        self.assertIn("Medium", ds["desc"])
         self.assertFalse(meta["asr_enabled"])
         # 选择 DeepSeek 引擎开局
         r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "engine": "deepseek"})
@@ -584,7 +584,7 @@ class ApiTestCase(AioHTTPTestCase):
         r = await self.client.post(f"/api/game/{sid}/vip-vote", json={"target": 1})
         self.assertEqual(r.status, 400)
         self.assertIn("结束", (await r.json())["error"])
-        # 缺省引擎（不传 engine）= deepseek（1214 · thinking max）
+        # 缺省引擎（不传 engine）= deepseek（1214 · thinking medium 默认）
         r = await self.client.post("/api/game/new", json={"avatar": "linzhixia"})
         self.assertEqual(r.status, 200)
         self.assertEqual((await r.json())["state"]["engine"], "deepseek")
@@ -598,11 +598,16 @@ class ApiTestCase(AioHTTPTestCase):
         r = await self.client.get("/api/meta")
         meta = await r.json()
         self.assertEqual([x["id"] for x in meta["thinking_options"]], ["max", "high", "medium", "low"])
-        self.assertEqual(meta["default_thinking"], "max")
+        self.assertEqual(meta["default_thinking"], "medium")
+        self.assertEqual(next(x for x in meta["thinking_options"] if x["id"] == "medium")["desc"][:2], "默认")
         self.assertTrue(next(x for x in meta["llms"] if x["id"] == "deepseek")["thinking"])
         self.assertFalse(next(x for x in meta["llms"] if x["id"] == "qwen")["thinking"])
-        # 缺省 → max
+        # 缺省 → medium（中）
         r = await self.client.post("/api/game/new", json={"avatar": "linzhixia"})
+        self.assertEqual(r.status, 200)
+        self.assertEqual((await r.json())["state"]["thinking"], "medium")
+        # 显式 max 仍可选
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "thinking": "max"})
         self.assertEqual(r.status, 200)
         self.assertEqual((await r.json())["state"]["thinking"], "max")
         # 显式 low → 绑定到对局，存档再读回仍是 low

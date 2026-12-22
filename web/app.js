@@ -488,7 +488,7 @@ function renderLlmRow() {
   const llms = (meta.llms && meta.llms.length) ? meta.llms : [];
   selectedLlm = meta.default_llm || (llms[0] && llms[0].id) || null;
   if (llms.length && !llms.some((x) => x.id === selectedLlm)) selectedLlm = llms[0].id;
-  selectedThinking = meta.default_thinking || 'max';
+  selectedThinking = meta.default_thinking || 'medium';
   const row = $('#llm-row');
   if (!row) return;
   row.innerHTML = '';
@@ -521,7 +521,7 @@ function renderThinkRow() {
   const opts = (meta && meta.thinking_options) || [];
   if (!cur || !cur.thinking || !opts.length) { row.hidden = true; row.innerHTML = ''; return; }
   row.hidden = false;
-  const def = meta.default_thinking || 'max';
+  const def = meta.default_thinking || 'medium';
   row.innerHTML = `<span class="think-label">思考强度</span>` + opts.map((o) => `
     <button type="button" class="think-pill${o.id === selectedThinking ? ' selected' : ''}" data-think="${escapeHtml(o.id)}" title="${escapeHtml(o.desc || '')}">
       ${escapeHtml(o.name)}${o.id === def ? ' · 默认' : ''}
