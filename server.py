@@ -130,17 +130,50 @@ class AudioJobs:
             self._stopped = True
             self._cond.notify_all()
 
-    def ensure(self, sid: str, ev_id: str, text: str, voice: str) -> AudioJob:
+    def ensure(self, sid: str, ev_id: str, text: str, voice: str, promote: bool = True) -> AudioJob:
+        """按需取任务（/audio 调用）。
+
+        promote=True（首次按需请求）：把这份语音提到队首，并作废同局更早的 pending 预取任务
+        （玩家已经跳过它们、不会再来要了）。这样玩家自己的发言 / 正在等的那句不用排在
+        十几条预取语音后面——当前在合成的那句一结束就轮到它。仍是单 worker，不增加 TTS 并发。
+        """
         with self._cond:
             per = self._jobs.setdefault(sid, {})
             job = per.get(ev_id)
             if job is not None and not job.dropped and job.state in ("pending", "running", "done"):
+                if promote:
+                    self._promote(job)
+                    self._cond.notify()
                 return job
             job = AudioJob(sid, ev_id, text, voice)
             per[ev_id] = job
             self._queue.append(job)
+            if promote:
+                self._promote(job)
             self._cond.notify()
             return job
+
+    def _promote(self, job: AudioJob):
+        """（持锁调用）按需任务插队：丢弃同局更早的 pending 预取，把自己挪到队首。"""
+        per = self._jobs.get(job.sid) or {}
+        cur = int(job.ev_id) if str(job.ev_id).isdigit() else None
+        if cur is not None:
+            for ev_id, other in list(per.items()):
+                if other is job or other.state != "pending" or not str(ev_id).isdigit():
+                    continue
+                if int(ev_id) < cur:
+                    other.state = "dropped"
+                    other.event.set()
+                    try:
+                        self._queue.remove(other)
+                    except ValueError:
+                        pass
+        if job.state == "pending":
+            try:
+                self._queue.remove(job)
+            except ValueError:
+                pass
+            self._queue.appendleft(job)
 
     def prefetch(self, sid: str, items: list[tuple[str, str, str]]):
         """增量预取：把新产生的事件追加进该局的 TTS 队列。
@@ -640,10 +673,13 @@ async def api_audio(request):
         return err("语音文本为空", 502)
     jobs: AudioJobs = app["audio_jobs"]
     job = None
-    for _ in range(6):
-        job = jobs.ensure(sid, ev_id, text, voice)
+    for attempt in range(6):
+        # 首次按需请求插队（提到队首 + 作废旧预取）；被挤掉后重新排队不再插队，避免来回顶
+        job = jobs.ensure(sid, ev_id, text, voice, promote=(attempt == 0))
         while not job.event.is_set():
             await asyncio.sleep(0.03)
+            if request.transport is None or request.transport.is_closing():
+                return err("客户端已断开", 499)  # 用户已跳过这句：别让僵尸请求继续等
         if job.state == "done":
             break
         if job.state == "dropped":

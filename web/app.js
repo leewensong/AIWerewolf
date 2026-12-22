@@ -68,20 +68,34 @@ function presenceInfo() {
 function syncPresence() { presence.update(presenceInfo()); }
 
 // ------------------------------ API 封装 ------------------------------
-async function api(method, url, body) {
-  const opts = { method, headers: {} };
+// 所有请求带超时：GET 15s；POST（/advance 可能要等 1 次 DeepSeek 深度思考，最长 150s）默认 150s。
+// 超时 / 断网返回 { ok:false, status:0 }，由调用方决定重试或降级，绝不让一个 await 永久挂起。
+async function api(method, url, body, opts = {}) {
+  const timeoutMs = opts.timeout ?? (method === 'GET' ? 15000 : 150000);
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; try { ctrl.abort(); } catch (e) {} }, timeoutMs);
+  const init = { method, headers: {}, signal: ctrl.signal };
   if (body !== undefined) {
-    opts.headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify(body);
+    init.headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(body);
   }
   let r;
   try {
-    r = await fetch(url, opts);
+    r = await fetch(url, init);
   } catch (e) {
-    return { ok: false, status: 0, data: { error: '网络连接失败' } };
+    clearTimeout(timer);
+    return { ok: false, status: 0, timeout: timedOut, data: { error: timedOut ? '请求超时' : '网络连接失败' } };
   }
   let data = {};
-  try { data = await r.json(); } catch (e) { data = { error: '响应格式错误' }; }
+  try {
+    data = await r.json();
+  } catch (e) {
+    clearTimeout(timer);
+    if (timedOut) return { ok: false, status: 0, timeout: true, data: { error: '请求超时' } };
+    return { ok: r.ok, status: r.status, data: { error: '响应格式错误' } };
+  }
+  clearTimeout(timer);
   return { ok: r.ok, status: r.status, data };
 }
 
@@ -240,17 +254,28 @@ class Playback {
  * 返回 true 表示确实播放了音频。
  */
 async function streamPCM(ev, pb, withFrames) {
+  // 等 TTS 结果的保护：服务端队列卡住时最多等 waitMs，之后返回 false → 退回“文字阅读”节奏，
+  // 页面继续往下走，不会永远停在「正在准备你的发言语音…」。
+  const waitMs = ev.mine ? 40000 : 25000;
+  const tctl = new AbortController();
+  const waitTimer = setTimeout(() => { try { tctl.abort(); } catch (e) {} }, waitMs);
+  let signal = pb.signal;
+  try {
+    if (typeof AbortSignal !== 'undefined' && AbortSignal.any) signal = AbortSignal.any([pb.signal, tctl.signal]);
+  } catch (e) { signal = pb.signal; }
   let resp;
   try {
     resp = await fetch(`api/game/${sid}/audio`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ event: ev.id }),
-      signal: pb.signal,
+      signal,
     });
   } catch (e) {
-    return false; // 已被跳过（AbortError）或网络失败
+    clearTimeout(waitTimer);
+    return false; // 已被跳过（AbortError）/ 等语音超时 / 网络失败
   }
+  clearTimeout(waitTimer);
   if (pb.aborted) {
     try { resp.body?.cancel?.().catch?.(() => {}); } catch (e) {}
     return false;
@@ -662,18 +687,20 @@ function backToLobby() {
   location.reload();
 }
 
-async function tryResume() {
-  const m = location.hash.match(/^#g=([a-z0-9]+)$/);
-  if (!m) return false;
-  const r = await api('GET', `api/game/${m[1]}/state`);
-  if (!r.ok || r.data.error) { history.replaceState(null, '', location.pathname); return false; }
-  sid = m[1];
+let resumeRetryTimer = 0;
+let resumeRetryCount = 0;
+
+// 恢复成功：用 /state 的返回把整个牌桌重新铺开（刷新 / 断线重连共用）
+function applyResume(sid0, data) {
+  if (resumeRetryTimer) { clearTimeout(resumeRetryTimer); resumeRetryTimer = 0; }
+  resumeRetryCount = 0;
+  sid = sid0;
   resetGameView();
-  state = r.data.state;
-  need = r.data.need || null;
-  serverBusy = !!r.data.busy;
+  state = data.state;
+  need = data.need || null;
+  serverBusy = !!data.busy;
   // 历史事件不重放语音：从当前事件序号开始只接收之后的新事件（轮询用 ?since= 补齐）
-  lastEvId = typeof r.data.ev_seq === 'number' ? r.data.ev_seq : 0;
+  lastEvId = typeof data.ev_seq === 'number' ? data.ev_seq : 0;
   enterGameScreen();
   loadDraft();
   face.show(state.human.char);
@@ -693,6 +720,47 @@ async function tryResume() {
   setDockBusy('正在恢复对局…', false, true);
   moreSlice = true;
   pumpAdvance();
+  return true;
+}
+
+// 刷新 / 重连时遇到网络抖动、代理 5xx、超时：保留 #g= 不清 hash，后台每 2s 自动重试，直到恢复或对局 404。
+function scheduleResumeRetry(sid0) {
+  if (resumeRetryTimer) return;
+  const tick = async () => {
+    resumeRetryTimer = 0;
+    if (sid) return; // 已恢复
+    resumeRetryCount += 1;
+    const r = await api('GET', `api/game/${sid0}/state`);
+    if (r.ok && r.data && r.data.state && !r.data.error) {
+      applyResume(sid0, r.data);
+      toast('已重新连上对局', false, 1800);
+      return;
+    }
+    if (r.status === 404) {
+      history.replaceState(null, '', location.pathname);
+      location.reload();
+      return;
+    }
+    if (resumeRetryCount % 3 === 0) toast(`仍在重连服务器…（已重试 ${resumeRetryCount} 次）`, true, 2200);
+    resumeRetryTimer = setTimeout(tick, 2000);
+  };
+  resumeRetryTimer = setTimeout(tick, 1500);
+}
+
+async function tryResume() {
+  const m = location.hash.match(/^#g=([a-z0-9]+)$/);
+  if (!m) return false;
+  const sid0 = m[1];
+  const r = await api('GET', `api/game/${sid0}/state`);
+  if (r.ok && r.data && r.data.state && !r.data.error) return applyResume(sid0, r.data);
+  // 只有后端明确说“对局不存在”（404）才清 hash 回大厅；
+  // 网络瞬断（status 0）/ 5xx 不清 hash —— 否则刷新一下就掉回大厅，看起来就是“刷新无法恢复”。
+  if (r.status === 404) {
+    history.replaceState(null, '', location.pathname);
+    return false;
+  }
+  toast('与服务器的连接中断，正在自动重连…', true, 2500);
+  scheduleResumeRetry(sid0);
   return true;
 }
 
