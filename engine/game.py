@@ -50,9 +50,17 @@ class ConflictError(GameError):
 
 
 class Game:
+    # 一次 /advance 切片里每波最多并发收集的 AI 票数（避免单请求里 8 张票串行等 40~60 s）
+    VOTE_WAVE = 4
+    EVENT_LOG_MAX = 800  # 内存里保留的最近事件条数（供 /state?since= 增量补发）
+
     def __init__(self, state: dict, llm=None, ai: LocalAI | None = None, rng: random.Random | None = None):
         self.s = state
         self.events: list[dict] = []
+        # 本进程内发出的全部事件（按 id 递增；与 self.events 的区别：此处不清空，供断线/刷新补齐）
+        self.events_log: list[dict] = []
+        # 本次 advance 切片剩余的 LLM 批次预算：None=不限（老行为），0=不再调 LLM
+        self._budget: int | None = None
         if ai is None:
             seed = state.get("seed", 20261222)
             ai = LocalAI(llm=llm, rng=rng or random.Random(seed))
@@ -184,6 +192,9 @@ class Game:
         if log:
             self.s["log"].append(log)
         self.events.append(ev)
+        self.events_log.append(ev)
+        if len(self.events_log) > self.EVENT_LOG_MAX:
+            del self.events_log[:len(self.events_log) - self.EVENT_LOG_MAX]
         return ev
 
     def narrator(self, text: str) -> dict:
@@ -269,14 +280,37 @@ class Game:
         return ctx
 
     # ------------------------------------------------------------------ 主循环
-    def advance(self) -> dict:
-        guard = 0
-        while not self.s["finished"] and self.s["need"] is None:
-            guard += 1
-            if guard > 400:
-                raise RuntimeError("状态机未收敛，请检查阶段推进")
-            self._step()
-        return self.result()
+    def _llm_ok(self) -> bool:
+        """当前切片预算是否还够再发起一批 LLM 调用（budget=None 时永远够）。"""
+        return self._budget is None or self._budget > 0
+
+    def _spend_llm(self, n: int = 1) -> None:
+        if self._budget is not None:
+            self._budget -= n
+
+    def advance(self, budget: int | None = None) -> dict:
+        """推进状态机，直到轮到人类操作 / 对局结束，或本切片预算用尽。
+
+        budget=None：不限（老行为，一口气跑到下一个 need 或结束）。
+        budget=N   ：本切片最多再发起 N 批 LLM 调用（一次 AI 发言 / 一次夜间行动 / 一波投票 = 1 批）。
+                     预算用尽时提前返回，res["more"]=True 表示后面还有剧情要推进，
+                     客户端继续 POST /advance 即可（每片都是短请求，可边生成边播放）。
+        """
+        self._budget = budget
+        try:
+            guard = 0
+            while not self.s["finished"] and self.s["need"] is None:
+                guard += 1
+                if guard > 400:
+                    raise RuntimeError("状态机未收敛，请检查阶段推进")
+                self._step()
+                if self._budget is not None and self._budget <= 0:
+                    break
+        finally:
+            self._budget = None
+        res = self.result()
+        res["more"] = bool(not self.s["finished"] and self.s["need"] is None)
+        return res
 
     def result(self) -> dict:
         events, self.events = self.events, []
@@ -319,6 +353,8 @@ class Game:
         ns = self.s["night_state"]
 
         if human_wolf:
+            if not self._llm_ok():
+                return  # 切片预算用尽：狼队友密聊留到下一片 /advance
             for w in wolves:
                 if w["seat"] == human_wolf["seat"]:
                     continue
@@ -328,6 +364,7 @@ class Game:
                     f"第{self.s['round']}夜 {w['seat']}号 {w['name']}：{res['line']}（建议刀{res['target']}号）")
                 self.emit("speech", seat=w["seat"], char=w["char"], name=w["name"],
                           text=res["line"], kind="wolf_chat", mine=False)
+            self._spend_llm()
             self.s["need"] = {
                 "type": "wolf_kill", "seat": human_wolf["seat"], "candidates": candidates,
                 "suggestions": dict(ns["wolf_votes"]),
@@ -338,12 +375,15 @@ class Game:
             }
             return
 
+        if not self._llm_ok():
+            return  # 切片预算用尽：下一片再开狼队会议
         votes = {}
         for w in wolves:
             res = self.ai.wolf_chat(self.ai_ctx(w["seat"]), candidates)
             votes[w["seat"]] = res["target"]
             self.s["wolf_log"].append(
                 f"第{self.s['round']}夜 {w['seat']}号 {w['name']}：{res['line']}（建议刀{res['target']}号）")
+        self._spend_llm()
         ns["wolf_votes"] = votes
         cnt = Counter(votes.values())
         ranked = cnt.most_common()
@@ -376,7 +416,10 @@ class Game:
                 "prompt": "守卫请睁眼：选择今晚要守护的玩家（不能连续两晚守同一人）",
             }
             return
+        if not self._llm_ok():
+            return  # 切片预算用尽：下一片再请守卫行动
         res = self.ai.decide_guard(self.ai_ctx(guard["seat"]), candidates, last)
+        self._spend_llm()
         target = res.get("target")
         if target not in candidates:
             target = None
@@ -422,8 +465,11 @@ class Game:
                 "prompt": "女巫请睁眼：决定是否使用解药或毒药（每晚最多一瓶）",
             }
             return
+        if not self._llm_ok():
+            return  # 切片预算用尽：下一片再请女巫行动
         res = self.ai.decide_witch(self.ai_ctx(witch["seat"]), known_victim, can_save,
                                    can_poison, poison_candidates)
+        self._spend_llm()
         self._apply_witch(res.get("save", False), res.get("poison"))
         self.s["stage"] = "night_seer"
 
@@ -459,7 +505,10 @@ class Game:
                 "prompt": "预言家请睁眼：选择今晚要查验的玩家",
             }
             return
+        if not self._llm_ok():
+            return  # 切片预算用尽：下一片再请预言家查验
         res = self.ai.decide_seer_check(self.ai_ctx(seer["seat"]), candidates, checked)
+        self._spend_llm()
         self._apply_seer_check(res["target"])
         self.s["stage"] = "night_resolve"
 
@@ -585,7 +634,10 @@ class Game:
                 "prompt": f"你是{rname}，已经出局：是否发动技能带走一名存活玩家？",
             }
             return
+        if not self._llm_ok():
+            return  # 切片预算用尽：下一片再决定是否开枪
         res = self.ai.choose_hunter(self.ai_ctx(p["seat"]), candidates)
+        self._spend_llm()
         self._resolve_hunter(res.get("target"), res.get("words") or "")
 
     def _resolve_hunter(self, target: int | None, words: str):
@@ -659,7 +711,10 @@ class Game:
                 "min": 10, "max": MAX_SPEECH_CHARS,
             }
             return
+        if not self._llm_ok():
+            return  # 切片预算用尽：下一片再请 TA 发表遗言
         text = self.ai.speak(self.ai_ctx(seat), kind="last_words")
+        self._spend_llm()
         self.speech_emit(p, text, kind="last_words")
         q.pop(0)
         self.s["lw_announced"] = None
@@ -710,7 +765,10 @@ class Game:
                 "min": 10, "max": MAX_SPEECH_CHARS,
             }
             return
+        if not self._llm_ok():
+            return  # 切片预算用尽：下一片再请下一位发言
         text = self.ai.speak(self.ai_ctx(seat), kind="speech")
+        self._spend_llm()
         self.speech_emit(p, text, kind="speech")
         ds["cursor"] += 1
 
@@ -738,11 +796,17 @@ class Game:
             ds["votes"] = {}
             if human["alive"] and human["seat"] == idio:
                 ds["votes"][human["seat"]] = None  # 白痴翻牌后失去投票权
-        self._collect_votes(ds, alive)
+        if not self._collect_votes(ds, alive):
+            return  # 票还没收齐（本片预算用尽 / 还有下一波）：保持 day_vote 阶段，下一片继续
         self._resolve_day_vote(ds)
 
-    def _collect_votes(self, ds: dict, alive: list[int], pk_cands: list[int] | None = None):
-        """收集 AI 玩家的投票：互不依赖，并行请求（≤4 并发），把 8 次串行 LLM 压到 2 轮。"""
+    def _collect_votes(self, ds: dict, alive: list[int], pk_cands: list[int] | None = None) -> bool:
+        """收集 AI 玩家的投票：互不依赖，每波 ≤4 并发。
+
+        切片协议：每调用一次只跑一波（VOTE_WAVE 张票，一轮 ≤4 并发），
+        返回 True = 所有票已收齐；False = 还没收齐（预算用尽 / 还有下一波，下一片 /advance 继续）。
+        budget=None 时 advance 的 while 循环会立刻再次进入本步，直到收齐——行为与老版本一致。
+        """
         votes = ds["votes"]
         human_seat = self.s["human_seat"]
         idio = self._idiot_seat()
@@ -762,23 +826,34 @@ class Game:
                 continue
             # 上下文在主线程里按座位顺序构建，随后只把纯 LLM 请求放进线程池
             jobs.append((seat, self.ai_ctx(seat), candidates))
-        if not jobs:
-            return
+        if jobs:
+            if not self._llm_ok():
+                return False  # 本切片预算用尽：剩下的票下一片再收
+            wave, rest = jobs[:self.VOTE_WAVE], jobs[self.VOTE_WAVE:]
 
-        def work(job):
-            seat, ctx, candidates = job
-            res = self.ai.decide_vote(ctx, candidates)
-            return seat, candidates, (res.get("vote") if isinstance(res, dict) else None)
+            def work(job):
+                seat, ctx, candidates = job
+                res = self.ai.decide_vote(ctx, candidates)
+                return seat, candidates, (res.get("vote") if isinstance(res, dict) else None)
 
-        if len(jobs) == 1:
-            results = [work(jobs[0])]
-        else:
-            with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as ex:
-                results = list(ex.map(work, jobs))
-        for seat, candidates, vote in results:
-            if vote not in candidates:
-                vote = None if pk_cands is None else candidates[0]
-            votes[seat] = vote
+            if len(wave) == 1:
+                results = [work(wave[0])]
+            else:
+                with ThreadPoolExecutor(max_workers=min(self.VOTE_WAVE, len(wave))) as ex:
+                    results = list(ex.map(work, wave))
+            for seat, candidates, vote in results:
+                if vote not in candidates:
+                    vote = None if pk_cands is None else candidates[0]
+                votes[seat] = vote
+            self._spend_llm()
+            if rest:
+                return False  # 还有下一波：留给下一片 /advance
+        for seat in alive:
+            if seat == human_seat or seat == idio:
+                continue
+            if seat not in votes:
+                return False
+        return True
 
     def _resolve_day_vote(self, ds: dict):
         votes = ds["votes"]
@@ -834,7 +909,10 @@ class Game:
                 "min": 10, "max": MAX_SPEECH_CHARS,
             }
             return
+        if not self._llm_ok():
+            return  # 切片预算用尽：下一片再请 TA 做 PK 发言
         text = self.ai.speak(self.ai_ctx(seat), kind="pk")
+        self._spend_llm()
         self.speech_emit(p, text, kind="pk")
         pk["cursor"] += 1
 
@@ -858,7 +936,8 @@ class Game:
                 }
                 return
             pk["votes"] = {}
-        self._collect_votes(pk, voters, pk_cands=pk_cands)
+        if not self._collect_votes(pk, voters, pk_cands=pk_cands):
+            return  # 票还没收齐：保持 pk_vote 阶段，下一片继续
         votes = pk["votes"]
         tally: dict[int, int] = {}
         for target in votes.values():
@@ -975,7 +1054,9 @@ class Game:
                   reason=win["reason"], roles=roles)
 
     # ------------------------------------------------------------------ 人类操作
-    def submit(self, action: dict) -> dict:
+    def submit(self, action: dict, budget: int | None = None) -> dict:
+        """处理人类操作并推进。budget 语义同 advance()：
+        None=一口气推到下一个 need（单测/引擎直调的老行为）；0=只返回本动作直接产生的事件（服务端默认）。"""
         if self.s["finished"]:
             raise ConflictError("本局已结束")
         if "version" in action and action["version"] != self.s["version"]:
@@ -990,7 +1071,7 @@ class Game:
             raise GameError("未知操作类型")
         handler(need, action)
         self.s["need"] = None
-        return self.advance()
+        return self.advance(budget)
 
     def _seat_arg(self, value, candidates, label: str) -> int:
         if isinstance(value, bool) or value is None:

@@ -143,28 +143,31 @@ class AudioJobs:
             return job
 
     def prefetch(self, sid: str, items: list[tuple[str, str, str]]):
+        """增量预取：把新产生的事件追加进该局的 TTS 队列。
+
+        切片推进（每次 /advance 只生成 1~2 个事件）后不再丢弃上一片尚未合成的任务——
+        否则正在等 /audio 的那句会被新一批挤成 dropped 重排，凭空多等几秒。
+        只做容量上限：每局保留最近 40 个事件的任务，更早的释放 PCM。
+        """
         with self._cond:
             per = self._jobs.setdefault(sid, {})
-            new_ids = {ev_id for ev_id, _, _ in items}
-            for ev_id in list(per):
-                if ev_id in new_ids:
-                    continue
-                job = per[ev_id]
-                del per[ev_id]
-                if job.state == "pending":
-                    job.state = "dropped"
-                    job.event.set()
-                elif job.state == "running":
-                    job.dropped = True
-                else:
-                    job.pcm = b""
             for ev_id, text, voice in items:
                 job = per.get(ev_id)
-                if job is not None and not job.dropped:
+                if job is not None and not job.dropped and job.state in ("pending", "running", "done"):
                     continue
                 job = AudioJob(sid, ev_id, text, voice)
                 per[ev_id] = job
                 self._queue.append(job)
+            if len(per) > 40:
+                def _key(item):
+                    return int(item[0]) if item[0].isdigit() else 0
+                for ev_id, job in sorted(per.items(), key=_key)[: len(per) - 40]:
+                    del per[ev_id]
+                    if job.state == "pending":
+                        job.state = "dropped"
+                        job.event.set()
+                    elif job.state == "running":
+                        job.dropped = True
             self._cond.notify()
 
     def _run(self):
@@ -441,7 +444,9 @@ async def api_new_game(request):
     except GameError as exc:
         return err(str(exc))
     try:
-        res = await asyncio.to_thread(game.advance)
+        # 切片协议：开局只生成「第 1 夜，天黑请闭眼」这一步就立刻返回（more=True），
+        # 后面的夜间行动由前端循环 POST /advance 一片片拉取并边生成边播放
+        res = await asyncio.to_thread(game.advance, 0)
     except Exception as exc:  # noqa: BLE001
         LOG.exception("new game advance failed")
         return err(f"开局失败：{exc}", 500)
@@ -464,8 +469,17 @@ async def api_state(request):
     if e:
         return e
     store: GameStore = request.app["store"]
-    return ok({"sid": sid, "events": [], "need": game.s["need"], "state": game.view(),
-               "busy": store.is_busy(sid)})
+    payload = {"sid": sid, "events": [], "need": game.s["need"], "state": game.view(),
+               "busy": store.is_busy(sid), "ev_seq": game.s["events_seq"]}
+    since = request.query.get("since")
+    if since is not None:
+        # 增量补发：轮询 / 刷新时把上次之后产生的事件补上（前端按 id 去重）
+        try:
+            since_id = int(since)
+        except ValueError:
+            since_id = 0
+        payload["events"] = [ev for ev in game.events_log if ev["id"] > since_id]
+    return ok(payload)
 
 
 async def api_advance(request):
@@ -481,14 +495,17 @@ async def api_advance(request):
         async with store.lock(sid):
             if game.s["need"] is None and not game.s["finished"]:
                 try:
-                    res = await asyncio.to_thread(game.advance)
+                    # 切片协议：每次 /advance 最多推 1 批 LLM（一次 AI 发言 / 一次夜间行动 / 一波 ≤4 张票），
+                    # 十几秒内必回；more=True 由前端马上再拉下一片（与上一片的语音播放并行）
+                    res = await asyncio.to_thread(game.advance, 1)
                 except Exception as exc:  # noqa: BLE001
                     LOG.exception("advance failed")
                     return err(f"推进失败：{exc}", 500)
                 store.save(game)
                 schedule_prefetch(request.app, sid, res["events"])
                 return ok({"sid": sid, **res, "busy": False})
-            return ok({"sid": sid, "events": [], "need": game.s["need"], "state": game.view(), "busy": False})
+            return ok({"sid": sid, "events": [], "need": game.s["need"], "state": game.view(),
+                       "busy": False, "more": False})
     finally:
         store.busy.discard(sid)
 
@@ -511,7 +528,10 @@ async def api_action(request):
     try:
         async with store.lock(sid):
             try:
-                res = await asyncio.to_thread(game.submit, body)
+                # 切片协议：/action 只做「记录你的动作 + 立即返回你的事件」（budget=0，毫秒级返回），
+                # AI 玩家的后续推演由前端紧跟着循环 POST /advance 一片片拉取，
+                # 玩家不用盯着「正在发送你的发言…」干等几十秒~几分钟
+                res = await asyncio.to_thread(game.submit, body, 0)
             except ConflictError as exc:
                 # 带上最新状态，方便前端同步
                 return ok({"error": str(exc), "code": "conflict", "sid": sid,

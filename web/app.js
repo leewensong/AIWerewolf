@@ -37,6 +37,10 @@ let submitting = false;       // 人类操作提交中（防抖，避免重复�
 let serverBusy = false;       // 后端正在处理动作 / AI 推演（/state 的 busy 字段）
 let pollTimer = 0;            // “AI 思考中”轮询 /state 的定时器
 let dockWaitTimer = 0;        // dock 等待秒表
+// 切片推进协议：/new、/action 立即返回（more=true），AI 推演由前端循环 POST /advance 一片片拉取
+let lastEvId = 0;             // 已消费事件的最大 id（去重 + /state?since= 增量补齐）
+let moreSlice = false;        // 后端还有后续剧情没生成
+let pumping = false;          // 正在循环拉取 /advance
 
 // 当前人类操作 UI 状态
 let ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
@@ -619,6 +623,9 @@ function resetGameView() {
   vipBusy = false;
   submitting = false;
   serverBusy = false;
+  lastEvId = 0;
+  moreSlice = false;
+  pumping = false;
   stopPolling();
   clearDockWait();
   const endVip = $('#end-vip');
@@ -665,6 +672,8 @@ async function tryResume() {
   state = r.data.state;
   need = r.data.need || null;
   serverBusy = !!r.data.busy;
+  // 历史事件不重放语音：从当前事件序号开始只接收之后的新事件（轮询用 ?since= 补齐）
+  lastEvId = typeof r.data.ev_seq === 'number' ? r.data.ev_seq : 0;
   enterGameScreen();
   loadDraft();
   face.show(state.human.char);
@@ -675,20 +684,33 @@ async function tryResume() {
   syncSeatsFromState();
   if (state.finished) { showEndOverlay(); return true; }
   if (serverBusy) {
-    // 上次的动作 / AI 推演还在后端进行：不重复发 advance，进入轮询等待结果
+    // 上次的动作 / AI 推演还在后端进行：不重复发 advance，进入轮询等待结果（新事件按 since 补齐）
     setDockBusy('AI 玩家正在思考中…（可稍候，页面会自动同步）', false, true);
     startPolling();
     return true;
   }
   if (need) { renderNeed(need); return true; }
   setDockBusy('正在恢复对局…', false, true);
-  const adv = await api('POST', `api/game/${sid}/advance`, {});
-  if (!adv.ok) { toast(adv.data.error || '恢复失败', true); return true; }
-  applyResponse(adv.data);
+  moreSlice = true;
+  pumpAdvance();
   return true;
 }
 
 // ------------------------------ 响应与事件队列 ------------------------------
+// 按事件 id 去重：同一个事件可能同时出现在 /action、/advance 的响应与 /state?since= 轮询里
+function ingestEvents(events) {
+  const evs = [];
+  for (const ev of events || []) {
+    if (!ev) continue;
+    if (typeof ev.id === 'number') {
+      if (ev.id <= lastEvId) continue;
+      lastEvId = ev.id;
+    }
+    evs.push(ev);
+  }
+  return evs;
+}
+
 function applyResponse(res) {
   if (!res) return;
   if (res.state) {
@@ -699,31 +721,66 @@ function applyResponse(res) {
     if (!seatsBuilt) buildSeats();
   }
   if ('busy' in res) serverBusy = !!res.busy;
-  if (serverBusy && !(Array.isArray(res.events) && res.events.length)) {
-    // 后端还在推演（例如刷新页面后 /advance 碰到别的请求在途）：进入轮询，不再叠发请求
+  if ('more' in res) moreSlice = !!res.more;
+  if (serverBusy) {
+    // 后端还在推演（别的请求在途 / 刷新后碰到）：进入轮询，不再叠发请求
     setDockBusy('AI 玩家正在思考中…', false, true);
     startPolling();
     return;
   }
-  const events = Array.isArray(res.events) ? res.events : [];
+  const events = ingestEvents(res.events);
   if (events.length) {
     enqueue(events, afterQueueDrain);
-  } else {
+  } else if (!processing) {
     afterQueueDrain();
+  }
+  // 后端还有后续切片：立刻预取下一片（与当前事件的语音播放并行，播完无缝衔接）
+  if (moreSlice && !need && state && !state.finished) pumpAdvance();
+}
+
+// 切片推进泵：循环 POST /advance，每次只取一片（≤1 批 LLM），事件到手就入队播放。
+// 同一时刻只允许一个泵在跑（pumping）；不阻塞播放队列（边生成边播）。
+async function pumpAdvance() {
+  if (pumping || !sid || !state) return;
+  if (state.finished || need || !moreSlice) return;
+  pumping = true;
+  try {
+    while (moreSlice && !need && state && !state.finished && sid) {
+      const r = await api('POST', `api/game/${sid}/advance`, {});
+      if (!r.ok || !r.data || r.data.error) {
+        // 网络抖动 / 代理超时：后端可能仍在推演，交给轮询恢复（期间新事件可用 ?since 补发）
+        toast((r.data && r.data.error) || '推进失败，正在重试…', true);
+        serverBusy = true;
+        startPolling(1500);
+        break;
+      }
+      const d = r.data;
+      if (d.busy) {           // 别的请求（另一标签页 / 旧页面）正在推进：轮询等它的结果
+        serverBusy = true;
+        startPolling();
+        break;
+      }
+      serverBusy = false;
+      moreSlice = false;
+      applyResponse(d);       // 设 state/need/moreSlice，事件入队播放；内部再调 pumpAdvance 会被 pumping 挡回
+    }
+  } finally {
+    pumping = false;
   }
 }
 
-// 后端思考中轮询：每 1.2s 拉一次 /state，busy=False 后按最新状态继续主流程
+// 后端思考中轮询：每 1.2s 拉一次 /state?since=<lastEvId>，把在途切片新产生的事件补上；
+// busy=False 后按最新状态继续主流程（没轮到人类就继续切片推进）
 function stopPolling() {
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0; }
 }
 
-function startPolling() {
+function startPolling(delay = 1200) {
   stopPolling();
   const tick = async () => {
     pollTimer = 0;
     if (!sid) return;
-    const r = await api('GET', `api/game/${sid}/state`);
+    const r = await api('GET', `api/game/${sid}/state?since=${lastEvId}`);
     if (!r.ok || !r.data || r.data.error) { pollTimer = setTimeout(tick, 2000); return; }
     const d = r.data;
     if (d.state) state = d.state;
@@ -732,7 +789,12 @@ function startPolling() {
     renderHud();
     renderMeCard();
     syncSeatsFromState();
-    if (serverBusy) { pollTimer = setTimeout(tick, 1200); return; }
+    const evs = ingestEvents(d.events);
+    if (evs.length) enqueue(evs, afterQueueDrain);
+    if (serverBusy) {
+      pollTimer = setTimeout(tick, 1200);
+      return;
+    }
     renderLogFromState();
     if (state.finished) {
       setDockIdle('本局已结束');
@@ -740,9 +802,10 @@ function startPolling() {
       return;
     }
     if (need) { renderNeed(need); return; }
-    afterQueueDrain();
+    moreSlice = true;        // 后端空闲且没轮到人类 → 继续切片推进
+    pumpAdvance();
   };
-  pollTimer = setTimeout(tick, 1200);
+  pollTimer = setTimeout(tick, delay);
 }
 
 function enqueue(events, cb) {
@@ -800,14 +863,18 @@ async function afterQueueDrain() {
     startPolling();
     return;
   }
-  setDockBusy('正在推进剧情…', false, true);
-  const res = await api('POST', `api/game/${sid}/advance`, {});
-  if (!res.ok || res.data.error) {
-    toast(res.data.error || '推进失败', true);
-    setDockIdle('推进失败，请刷新页面重试');
+  if (pumping) {
+    // 播放队列放完了，但后端下一片还在生成：显示等待提示，生成完会自动入队继续播
+    setDockBusy('AI 玩家正在思考中…', false, true);
     return;
   }
-  applyResponse(res.data);
+  if (moreSlice) {
+    pumpAdvance();
+    return;
+  }
+  // 兜底（恢复对局 / 旧状态没带 more 标记）：没轮到人类也没结束 → 主动拉一片推进
+  moreSlice = true;
+  pumpAdvance();
 }
 
 // ------------------------------ 事件播放 ------------------------------

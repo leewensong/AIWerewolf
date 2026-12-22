@@ -71,10 +71,10 @@ class BusyConcurrencyTest(AioHTTPTestCase):
         gate = threading.Event()
         started = threading.Event()
 
-        def slow_submit(action):
+        def slow_submit(action, budget=None):
             started.set()
             gate.wait(10.0)
-            return orig_submit(action)
+            return orig_submit(action, budget)
 
         game.submit = slow_submit
         need = cur["need"]
@@ -116,7 +116,7 @@ class BusyConcurrencyTest(AioHTTPTestCase):
         self.assertTrue(err["busy"])
         self.assertIn("error", err)
 
-        # 4) 放行闸门：原动作照常完成，响应 busy=False，并携带完整事件
+        # 4) 放行闸门：原动作照常完成，响应 busy=False，并带切片协议标记
         gate.set()
         r = await asyncio.wait_for(act_task, timeout=15)
         self.assertEqual(r.status, 200)
@@ -124,11 +124,14 @@ class BusyConcurrencyTest(AioHTTPTestCase):
         self.assertFalse(done["busy"])
         self.assertIn("events", done)
         self.assertIn("state", done)
-        self.assertGreaterEqual(len(done["events"]), 1)
-        # 5) busy 已清除
+        self.assertIn("more", done)
+        self.assertTrue(done["more"], "人类动作只立即返回本动作结果，AI 推演应由后续 /advance 分片拉取")
+        # 5) busy 已清除；/state 带 ev_seq（供 ?since= 增量补发）
         self.assertFalse(store.is_busy(sid))
         r = await self.client.get(f"/api/game/{sid}/state")
-        self.assertFalse((await r.json())["busy"])
+        st = await r.json()
+        self.assertFalse(st["busy"])
+        self.assertIn("ev_seq", st)
 
     async def test_conflict_still_reports_state_when_idle(self):
         """非 busy 的普通冲突（过期 version）仍返回 409 conflict + 最新 state + busy=False。"""

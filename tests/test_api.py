@@ -353,7 +353,17 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(r.status, 200)
         data = await r.json()
         sid = data["sid"]
-        self.assertIsNotNone(data["need"])  # 开局必然停在等待人类的某个 need 或已完成
+        # 切片协议：开局只生成「第 1 夜，天黑请闭眼」一步就返回（more=True），此时还没有 need
+        self.assertIsNone(data["need"])
+        self.assertTrue(data["more"])
+        cur = data
+        for _ in range(80):
+            if cur["need"] or cur["state"]["finished"]:
+                break
+            r = await self.client.post(f"/api/game/{sid}/advance", json={})
+            self.assertEqual(r.status, 200)
+            cur = await r.json()
+        self.assertTrue(cur["need"] or cur["state"]["finished"])  # 推进有限片后必然停在人类的 need 或已结束
         # 关闭 tts 情况下先校验 404/400 的参数顺序：接口先检查 tts_enabled → 503
         r = await self.client.post(f"/api/game/{sid}/audio", json={"event": "999999"})
         self.assertEqual(r.status, 503)
