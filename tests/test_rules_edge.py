@@ -97,8 +97,40 @@ class TestLLMEngines(unittest.TestCase):
         self.assertEqual(ds["reasoning_effort"], "max")       # 缺省开 thinking，思考强度最高
         self.assertEqual(ds["model"], "deepseek-v4.1-flash:1214-cloud")
         self.assertIn("Max", ds["desc"])
-        self.assertGreaterEqual(ds["timeout"], 100)
+        self.assertGreaterEqual(ds["timeout"], 60)
         self.assertIsNone(llm_mod.get_engine("nope"))
+
+    def test_complete_retries_once_on_502(self):
+        """云端偶发 502：complete 应等待后重试一次；两次都失败才抛 LLMError。"""
+        import io
+        import json
+        import urllib.error
+        from unittest import mock
+
+        c = llm_mod.LLMClient.for_engine("deepseek")
+        good = json.dumps({"choices": [{"message": {"content": "好的"}, "finish_reason": "stop"}]}).encode()
+        calls = {"n": 0}
+
+        def fake_urlopen(req, timeout=None):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise urllib.error.HTTPError(req.full_url, 502, "Bad Gateway", {}, None)
+            return io.BytesIO(good)
+
+        with mock.patch.object(llm_mod.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                mock.patch.object(llm_mod.time, "sleep") as sl:
+            out = c.complete([{"role": "user", "content": "hi"}], temperature=0.1, max_tokens=10)
+        self.assertEqual(out, "好的")
+        self.assertEqual(calls["n"], 2)
+        self.assertTrue(sl.called)
+
+        def always_502(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 502, "Bad Gateway", {}, None)
+
+        with mock.patch.object(llm_mod.urllib.request, "urlopen", side_effect=always_502), \
+                mock.patch.object(llm_mod.time, "sleep"):
+            with self.assertRaises(llm_mod.LLMError):
+                c.complete([{"role": "user", "content": "hi"}], temperature=0.1, max_tokens=10)
 
     def test_deepseek_payload_thinking_max(self):
         c = llm_mod.LLMClient.for_engine("deepseek")

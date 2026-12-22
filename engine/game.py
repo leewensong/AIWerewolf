@@ -742,9 +742,11 @@ class Game:
         self._resolve_day_vote(ds)
 
     def _collect_votes(self, ds: dict, alive: list[int], pk_cands: list[int] | None = None):
+        """收集 AI 玩家的投票：互不依赖，并行请求（≤4 并发），把 8 次串行 LLM 压到 2 轮。"""
         votes = ds["votes"]
         human_seat = self.s["human_seat"]
         idio = self._idiot_seat()
+        jobs: list[tuple[int, dict, list[int]]] = []
         for seat in alive:
             if seat == human_seat or seat in votes:
                 continue
@@ -758,8 +760,22 @@ class Game:
             if not candidates:
                 votes[seat] = None
                 continue
-            res = self.ai.decide_vote(self.ai_ctx(seat), candidates)
-            vote = res.get("vote")
+            # 上下文在主线程里按座位顺序构建，随后只把纯 LLM 请求放进线程池
+            jobs.append((seat, self.ai_ctx(seat), candidates))
+        if not jobs:
+            return
+
+        def work(job):
+            seat, ctx, candidates = job
+            res = self.ai.decide_vote(ctx, candidates)
+            return seat, candidates, (res.get("vote") if isinstance(res, dict) else None)
+
+        if len(jobs) == 1:
+            results = [work(jobs[0])]
+        else:
+            with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as ex:
+                results = list(ex.map(work, jobs))
+        for seat, candidates, vote in results:
             if vote not in candidates:
                 vote = None if pk_cands is None else candidates[0]
             votes[seat] = vote

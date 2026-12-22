@@ -33,6 +33,10 @@ let processing = false;
 let activePlayback = null;
 let voteChips = new Map();
 let toastTimer = null;
+let submitting = false;       // 人类操作提交中（防抖，避免重复点击叠加请求）
+let serverBusy = false;       // 后端正在处理动作 / AI 推演（/state 的 busy 字段）
+let pollTimer = 0;            // “AI 思考中”轮询 /state 的定时器
+let dockWaitTimer = 0;        // dock 等待秒表
 
 // 当前人类操作 UI 状态
 let ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
@@ -613,6 +617,10 @@ function resetGameView() {
   ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
   vipPick = null;
   vipBusy = false;
+  submitting = false;
+  serverBusy = false;
+  stopPolling();
+  clearDockWait();
   const endVip = $('#end-vip');
   if (endVip) { endVip.hidden = true; endVip.innerHTML = ''; }
   face.person = null;
@@ -653,11 +661,10 @@ async function tryResume() {
   const r = await api('GET', `api/game/${m[1]}/state`);
   if (!r.ok || r.data.error) { history.replaceState(null, '', location.pathname); return false; }
   sid = m[1];
-  state = r.data.state;
-  need = r.data.need || null;
   resetGameView();
   state = r.data.state;
   need = r.data.need || null;
+  serverBusy = !!r.data.busy;
   enterGameScreen();
   loadDraft();
   face.show(state.human.char);
@@ -667,11 +674,17 @@ async function tryResume() {
   renderLogFromState();
   syncSeatsFromState();
   if (state.finished) { showEndOverlay(); return true; }
+  if (serverBusy) {
+    // 上次的动作 / AI 推演还在后端进行：不重复发 advance，进入轮询等待结果
+    setDockBusy('AI 玩家正在思考中…（可稍候，页面会自动同步）', false, true);
+    startPolling();
+    return true;
+  }
   if (need) { renderNeed(need); return true; }
-  setDockBusy('正在恢复对局…', false);
+  setDockBusy('正在恢复对局…', false, true);
   const adv = await api('POST', `api/game/${sid}/advance`, {});
-  if (adv.ok) applyResponse(adv.data);
-  else toast(adv.data.error || '恢复失败', true);
+  if (!adv.ok) { toast(adv.data.error || '恢复失败', true); return true; }
+  applyResponse(adv.data);
   return true;
 }
 
@@ -685,12 +698,51 @@ function applyResponse(res) {
     renderMeCard();
     if (!seatsBuilt) buildSeats();
   }
+  if ('busy' in res) serverBusy = !!res.busy;
+  if (serverBusy && !(Array.isArray(res.events) && res.events.length)) {
+    // 后端还在推演（例如刷新页面后 /advance 碰到别的请求在途）：进入轮询，不再叠发请求
+    setDockBusy('AI 玩家正在思考中…', false, true);
+    startPolling();
+    return;
+  }
   const events = Array.isArray(res.events) ? res.events : [];
   if (events.length) {
     enqueue(events, afterQueueDrain);
   } else {
     afterQueueDrain();
   }
+}
+
+// 后端思考中轮询：每 1.2s 拉一次 /state，busy=False 后按最新状态继续主流程
+function stopPolling() {
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0; }
+}
+
+function startPolling() {
+  stopPolling();
+  const tick = async () => {
+    pollTimer = 0;
+    if (!sid) return;
+    const r = await api('GET', `api/game/${sid}/state`);
+    if (!r.ok || !r.data || r.data.error) { pollTimer = setTimeout(tick, 2000); return; }
+    const d = r.data;
+    if (d.state) state = d.state;
+    if ('need' in d) need = d.need || null;
+    serverBusy = !!d.busy && !state.finished;
+    renderHud();
+    renderMeCard();
+    syncSeatsFromState();
+    if (serverBusy) { pollTimer = setTimeout(tick, 1200); return; }
+    renderLogFromState();
+    if (state.finished) {
+      setDockIdle('本局已结束');
+      showEndOverlay();
+      return;
+    }
+    if (need) { renderNeed(need); return; }
+    afterQueueDrain();
+  };
+  pollTimer = setTimeout(tick, 1200);
 }
 
 function enqueue(events, cb) {
@@ -743,7 +795,12 @@ async function afterQueueDrain() {
     renderNeed(need);
     return;
   }
-  setDockBusy('正在推进剧情…', false);
+  if (serverBusy) {
+    setDockBusy('AI 玩家正在思考中…', false, true);
+    startPolling();
+    return;
+  }
+  setDockBusy('正在推进剧情…', false, true);
   const res = await api('POST', `api/game/${sid}/advance`, {});
   if (!res.ok || res.data.error) {
     toast(res.data.error || '推进失败', true);
@@ -1171,7 +1228,12 @@ async function toggleMic(input, max, refresh) {
 }
 
 // ------------------------------ Dock：空闲 / 人类操作 ------------------------------
+function clearDockWait() {
+  if (dockWaitTimer) { clearInterval(dockWaitTimer); dockWaitTimer = 0; }
+}
+
 function setDockIdle(text) {
+  clearDockWait();
   cancelRecording();
   ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
   clearSeatHighlights();
@@ -1179,13 +1241,25 @@ function setDockIdle(text) {
   renderDraftBox();
 }
 
-function setDockBusy(text, showSkip) {
+// withElapsed=true 时显示“已等待 N 秒…”，让等待 AI 的玩家知道服务仍在工作
+function setDockBusy(text, showSkip, withElapsed = false) {
+  clearDockWait();
   cancelRecording();
   $('#dock').innerHTML = `<div class="dock-idle">
     <span class="spinner"></span>
     <span>${escapeHtml(text)}</span>
+    <span class="dock-elapsed" id="dock-elapsed"></span>
     ${showSkip ? '<button type="button" class="skip-btn" data-skip="1">跳过本句 ⏭</button>' : ''}
   </div>`;
+  if (withElapsed) {
+    const t0 = Date.now();
+    dockWaitTimer = setInterval(() => {
+      const el = $('#dock-elapsed');
+      if (!el) return;
+      const s = Math.floor((Date.now() - t0) / 1000);
+      el.textContent = s >= 2 ? `已等待 ${s} 秒…` : '';
+    }, 500);
+  }
   renderDraftBox();
 }
 
@@ -1274,6 +1348,7 @@ function onSeatClick(seat) {
 }
 
 function renderNeed(n) {
+  clearDockWait();
   clearSeatHighlights();
   ui = { type: n.type, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
   if (n.type === 'speak') return renderSpeakNeed(n);
@@ -1545,26 +1620,33 @@ function onDockConfirm() {
 }
 
 async function submitAction(payload) {
-  if (!sid || !state) return;
+  if (!sid || !state || submitting) return;
+  submitting = true;
   clearSeatHighlights();
   cancelRecording();
   ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
   const isText = !!(payload && typeof payload.text === 'string');
-  setDockBusy(isText ? '正在发送你的发言…' : '正在处理你的行动…', false);
-  const res = await api('POST', `api/game/${sid}/action`, { ...payload, version: state.version });
-  if (!res.ok || res.data.error) {
-    toast(res.data.error || '操作失败', true);
-    if (res.data && res.data.state) {
-      applyResponse(res.data);
-    } else if (need) {
-      renderNeed(need);
-    } else {
-      afterQueueDrain();
+  setDockBusy(isText ? '正在发送你的发言…' : '正在处理你的行动…', false, true);
+  try {
+    const res = await api('POST', `api/game/${sid}/action`, { ...payload, version: state.version });
+    if (!res.ok || res.data.error) {
+      toast(res.data.error || '操作失败', true);
+      if (res.data && res.data.state) {
+        applyResponse(res.data);
+      } else {
+        // 网络抖动 / 代理超时等情况：重新同步一次状态（后端可能仍在思考，或进度已变）
+        const s = await api('GET', `api/game/${sid}/state`);
+        if (s.ok && s.data && s.data.state && !s.data.error) applyResponse(s.data);
+        else if (need) renderNeed(need);
+        else afterQueueDrain();
+      }
+      return;
     }
-    return;
+    if (isText) { speakDraft = ''; persistDraft(); }
+    applyResponse(res.data);
+  } finally {
+    submitting = false;
   }
-  if (isText) { speakDraft = ''; persistDraft(); }
-  applyResponse(res.data);
 }
 
 // ------------------------------ 结算 ------------------------------
@@ -1618,6 +1700,7 @@ function renderVip(vip) {
   el.hidden = false;
   if (vip.status === 'done') {
     vipPick = null;
+    vipBusy = false;
     const winners = new Set(vip.winners || []);
     const total = (vip.votes || []).length || 1;
     const bars = (vip.tally || []).map((t) => {
@@ -1667,6 +1750,32 @@ function renderVip(vip) {
     </div>`;
 }
 
+// VIP 评选后端忙碌（409 busy，例如上一票仍在统计）时：轮询 state 直到出结果
+async function pollVipUntilDone() {
+  for (let i = 0; i < 160; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    if (!sid) break;
+    const r = await api('GET', `api/game/${sid}/state`);
+    if (!r.ok || !r.data || r.data.error) continue;
+    if (r.data.state) {
+      state = r.data.state;
+      renderHud();
+      renderMeCard();
+      syncSeatsFromState();
+    }
+    const vip = state.vip;
+    if (vip && vip.status === 'done') {
+      vipBusy = false;
+      renderVip(vip);
+      toast('本局 VIP 评选结果已揭晓');
+      return;
+    }
+    if (!r.data.busy) break;   // 已不忙但仍未出结果：停止轮询，恢复投票按钮
+  }
+  vipBusy = false;
+  renderVip(state ? state.vip : null);
+}
+
 async function submitVipVote() {
   if (!sid || !state || !state.vip || state.vip.status !== 'voting' || vipPick == null || vipBusy) return;
   vipBusy = true;
@@ -1676,6 +1785,11 @@ async function submitVipVote() {
     if (!res.ok || res.data.error) {
       toast(res.data.error || 'VIP 投票失败', true);
       if (res.data && res.data.state) state = res.data.state;
+      if (res.data && res.data.code === 'busy') {
+        renderVip(state.vip);
+        pollVipUntilDone();
+        return;
+      }
       vipBusy = false;
       renderVip(state.vip);
       return;

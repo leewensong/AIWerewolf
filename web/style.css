@@ -439,6 +439,7 @@ img { display: block; }
   padding: 7px 16px; border-radius: 999px; font-size: 12.5px;
 }
 .dock-idle .skip-btn:hover { background: rgba(232, 185, 106, 0.16); }
+.dock-idle .dock-elapsed { color: var(--muted); font-size: 12px; opacity: 0.8; font-variant-numeric: tabular-nums; }
 .spinner {
   width: 15px; height: 15px; border-radius: 50%;
   border: 2px solid rgba(232, 185, 106, 0.25); border-top-color: var(--gold);

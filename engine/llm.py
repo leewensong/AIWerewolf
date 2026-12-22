@@ -59,7 +59,7 @@ def engine_specs() -> list[dict]:
             "desc": "DeepSeek-V4.1 Flash 1214 · 思考强度 Max · Ollama 云端",
             # 默认开启 thinking，思考强度 max（WEREWOLF_DEEPSEEK_REASONING=none 可关闭）
             "reasoning_effort": _deepseek_reasoning(),
-            "timeout": float(os.environ.get("WEREWOLF_DEEPSEEK_TIMEOUT") or 120.0),
+            "timeout": float(os.environ.get("WEREWOLF_DEEPSEEK_TIMEOUT") or 90.0),
             "api_key": os.environ.get("WEREWOLF_DEEPSEEK_KEY") or os.environ.get("DEEPSEEK_API_KEY") or None,
         },
     ]
@@ -142,6 +142,13 @@ class LLMClient:
                 raise last_err
             except LLMError:
                 raise
+            except urllib.error.HTTPError as exc:
+                # 云端偶发 502/503/504（Bad Gateway 等瞬时错误）：短暂等待后重试一次
+                if exc.code in (502, 503, 504) and attempt == 0:
+                    last_err = LLMError(f"LLM 请求失败: {exc}")
+                    time.sleep(1.2)
+                    continue
+                raise LLMError(f"LLM 请求失败: {exc}") from exc
             except Exception as exc:  # noqa: BLE001
                 raise LLMError(f"LLM 请求失败: {exc}") from exc
         raise last_err or LLMError("模型返回为空")

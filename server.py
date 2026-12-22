@@ -46,6 +46,13 @@ class GameStore:
         self.engines = engines or {}
         self.games: dict[str, Game] = {}
         self.locks: dict[str, asyncio.Lock] = {}
+        # 正在处理人类动作 / AI 推演的对局集合（动作同步执行期间置位）。
+        # 期间 /state 返回 busy=True，/advance 与 /action 立即返回而不排队等锁，
+        # 避免刷新页面/重复点击在前端叠加多个长请求（“服务卡死”的观感来源）。
+        self.busy: set[str] = set()
+
+    def is_busy(self, sid: str) -> bool:
+        return sid in self.busy
 
     def llm_for(self, engine_id: str | None):
         """按对局绑定的引擎取 LLM 客户端（未知/缺省回落到默认引擎）。"""
@@ -441,7 +448,7 @@ async def api_new_game(request):
     app["store"].games[sid] = game
     app["store"].save(game)
     schedule_prefetch(app, sid, res["events"])
-    return ok({"sid": sid, **res})
+    return ok({"sid": sid, **res, "busy": False})
 
 
 async def _load(request):
@@ -456,7 +463,9 @@ async def api_state(request):
     sid, game, e = await _load(request)
     if e:
         return e
-    return ok({"sid": sid, "events": [], "need": game.s["need"], "state": game.view()})
+    store: GameStore = request.app["store"]
+    return ok({"sid": sid, "events": [], "need": game.s["need"], "state": game.view(),
+               "busy": store.is_busy(sid)})
 
 
 async def api_advance(request):
@@ -464,17 +473,24 @@ async def api_advance(request):
     if e:
         return e
     store: GameStore = request.app["store"]
-    async with store.lock(sid):
-        if game.s["need"] is None and not game.s["finished"]:
-            try:
-                res = await asyncio.to_thread(game.advance)
-            except Exception as exc:  # noqa: BLE001
-                LOG.exception("advance failed")
-                return err(f"推进失败：{exc}", 500)
-            store.save(game)
-            schedule_prefetch(request.app, sid, res["events"])
-            return ok({"sid": sid, **res})
-        return ok({"sid": sid, "events": [], "need": game.s["need"], "state": game.view()})
+    if store.is_busy(sid):
+        # 已有动作 / AI 推演在途：不再排队等锁，直接让前端进入“思考中”轮询
+        return ok({"sid": sid, "events": [], "need": game.s["need"], "state": game.view(), "busy": True})
+    store.busy.add(sid)
+    try:
+        async with store.lock(sid):
+            if game.s["need"] is None and not game.s["finished"]:
+                try:
+                    res = await asyncio.to_thread(game.advance)
+                except Exception as exc:  # noqa: BLE001
+                    LOG.exception("advance failed")
+                    return err(f"推进失败：{exc}", 500)
+                store.save(game)
+                schedule_prefetch(request.app, sid, res["events"])
+                return ok({"sid": sid, **res, "busy": False})
+            return ok({"sid": sid, "events": [], "need": game.s["need"], "state": game.view(), "busy": False})
+    finally:
+        store.busy.discard(sid)
 
 
 async def api_action(request):
@@ -488,21 +504,28 @@ async def api_action(request):
     if not isinstance(body, dict):
         return err("请求格式无效")
     store: GameStore = request.app["store"]
-    async with store.lock(sid):
-        try:
-            res = await asyncio.to_thread(game.submit, body)
-        except ConflictError as exc:
-            # 带上最新状态，方便前端同步
-            return ok({"error": str(exc), "code": "conflict", "sid": sid,
-                       "events": [], "need": game.s["need"], "state": game.view()}, 409)
-        except GameError as exc:
-            return err(str(exc), 400)
-        except Exception as exc:  # noqa: BLE001
-            LOG.exception("action failed")
-            return err(f"操作失败：{exc}", 500)
-        store.save(game)
-        schedule_prefetch(request.app, sid, res["events"])
-        return ok({"sid": sid, **res})
+    if store.is_busy(sid):
+        return ok({"error": "AI 玩家正在思考中，请稍候…", "code": "busy", "sid": sid,
+                   "events": [], "need": game.s["need"], "state": game.view(), "busy": True}, 409)
+    store.busy.add(sid)
+    try:
+        async with store.lock(sid):
+            try:
+                res = await asyncio.to_thread(game.submit, body)
+            except ConflictError as exc:
+                # 带上最新状态，方便前端同步
+                return ok({"error": str(exc), "code": "conflict", "sid": sid,
+                           "events": [], "need": game.s["need"], "state": game.view(), "busy": False}, 409)
+            except GameError as exc:
+                return err(str(exc), 400)
+            except Exception as exc:  # noqa: BLE001
+                LOG.exception("action failed")
+                return err(f"操作失败：{exc}", 500)
+            store.save(game)
+            schedule_prefetch(request.app, sid, res["events"])
+            return ok({"sid": sid, **res, "busy": False})
+    finally:
+        store.busy.discard(sid)
 
 
 async def api_vip_vote(request):
@@ -517,19 +540,26 @@ async def api_vip_vote(request):
     if not isinstance(body, dict):
         return err("请求格式无效")
     store: GameStore = request.app["store"]
-    async with store.lock(sid):
-        try:
-            view = await asyncio.to_thread(game.vip_vote, body.get("target"))
-        except ConflictError as exc:
-            return ok({"error": str(exc), "code": "conflict", "sid": sid,
-                       "events": [], "need": game.s["need"], "state": game.view()}, 409)
-        except GameError as exc:
-            return err(str(exc), 400)
-        except Exception as exc:  # noqa: BLE001
-            LOG.exception("vip vote failed")
-            return err(f"VIP 评选失败：{exc}", 500)
-        store.save(game)
-        return ok({"sid": sid, "events": [], "need": game.s["need"], "state": view})
+    if store.is_busy(sid):
+        return ok({"error": "AI 玩家正在投票中，请稍候…", "code": "busy", "sid": sid,
+                   "events": [], "need": game.s["need"], "state": game.view(), "busy": True}, 409)
+    store.busy.add(sid)
+    try:
+        async with store.lock(sid):
+            try:
+                view = await asyncio.to_thread(game.vip_vote, body.get("target"))
+            except ConflictError as exc:
+                return ok({"error": str(exc), "code": "conflict", "sid": sid,
+                           "events": [], "need": game.s["need"], "state": game.view(), "busy": False}, 409)
+            except GameError as exc:
+                return err(str(exc), 400)
+            except Exception as exc:  # noqa: BLE001
+                LOG.exception("vip vote failed")
+                return err(f"VIP 评选失败：{exc}", 500)
+            store.save(game)
+            return ok({"sid": sid, "events": [], "need": game.s["need"], "state": view, "busy": False})
+    finally:
+        store.busy.discard(sid)
 
 
 async def api_asr(request):
