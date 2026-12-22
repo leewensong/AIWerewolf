@@ -1,0 +1,123 @@
+{
+ "lobby": {
+  "entryHrefAttr": "werewolf/",
+  "entryAbs": "http://127.0.0.1:8082/webharness_jubensha/werewolf/",
+  "navHrefAttr": "werewolf/",
+  "navAbs": "http://127.0.0.1:8082/webharness_jubensha/werewolf/",
+  "htmlHas8090": false
+ },
+ "wolf": {
+  "url": "http://127.0.0.1:8082/webharness_jubensha/werewolf/",
+  "title": "AI 狼人杀 · RealFaceXG",
+  "cards": 12,
+  "thumbsOk": 12,
+  "services": "AI 决策 Qwen4 · 在线 语音合成 Qwen3-TTS · 在线 RealFaceXG 数字人 · 就绪",
+  "seats": 9,
+  "finished": true,
+  "faceTimeSamples": [
+   {
+    "bin": 0,
+    "txt": 0,
+    "bytes": 0,
+    "texts": []
+   },
+   {
+    "bin": 0,
+    "txt": 0,
+    "bytes": 0,
+    "texts": []
+   }
+  ],
+  "stats": {
+   "speaks": 2,
+   "votes": 0,
+   "skips": 39,
+   "confirms": 0,
+   "seer": 0,
+   "wolf": 0,
+   "elapsedS": 54
+  },
+  "logLines": 37,
+  "stageTextLast": "游戏结束，狼人阵营胜利！所有神职已出局（屠神）。",
+  "faceTime": "",
+  "totalRequests": 94,
+  "audioUrls": [
+   "api/game/6d89cfdf40d66642/audio",
+   "api/game/6d89cfdf40d66642/audio",
+   "api/game/6d89cfdf40d66642/audio",
+   "api/game/6d89cfdf40d66642/audio",
+   "api/game/6d89cfdf40d66642/audio"
+  ]
+ },
+ "audio": [
+  {
+   "url": "api/game/6d89cfdf40d66642/audio",
+   "status": 200,
+   "bytes": 161280,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/6d89cfdf40d66642/audio",
+   "status": 200,
+   "bytes": 134400,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/6d89cfdf40d66642/audio",
+   "status": 200,
+   "bytes": 157440,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/6d89cfdf40d66642/audio",
+   "status": 200,
+   "bytes": 1248000,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/6d89cfdf40d66642/audio",
+   "status": 200,
+   "bytes": 245760,
+   "type": "audio/L16; rate=24000; channels=1"
+  }
+ ],
+ "ws": [
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "bin": 0,
+   "txt": 0,
+   "bytes": 0,
+   "firstMs": null,
+   "texts": []
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "bin": 0,
+   "txt": 0,
+   "bytes": 0,
+   "firstMs": null,
+   "texts": []
+  }
+ ],
+ "outside": [],
+ "bad": [],
+ "pageErrors": [],
+ "consoleErrors": [],
+ "steps": [],
+ "abortedAudio": 30,
+ "playwrightWs": [
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "sent": 158,
+   "received": 0,
+   "closed": true
+  },
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "sent": 35,
+   "received": 0,
+   "closed": true
+  }
+ ],
+ "ok": false
+}
