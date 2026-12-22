@@ -9,14 +9,19 @@
 
 from __future__ import annotations
 
+import logging
 import random
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 from . import rules
 from .ai import LocalAI, clean_speech, summarize
+from .llm import DEFAULT_ENGINE
 from .roster import BY_ID, select_ai_lineup
 from .rules import MAX_SPEECH_CHARS, ROLES
+
+LOG = logging.getLogger(__name__)
 
 PHASE_LABELS = {
     "night_start": "天黑请闭眼",
@@ -109,7 +114,7 @@ class Game:
             "created": time.time(),
             "seed": seed,
             "board": board["id"],
-            "engine": engine or "qwen",
+            "engine": engine or DEFAULT_ENGINE,
             "round": 1,
             "phase": "night",
             "stage": "night_start",
@@ -135,6 +140,7 @@ class Game:
             "days": [],
             "hunter_shots": [],
             "review": None,
+            "vip": None,
             "need": None,
             "finished": False,
             "winner": None,
@@ -941,6 +947,8 @@ class Game:
         self.s["stage"] = "game_over"
         self.s["need"] = None
         self.s["review"] = self._build_review()
+        # 赛后「本局 VIP」评选：全体玩家再投一次票（人类在结算页投，AI 在人类提交时一并收集）
+        self.s["vip"] = {"status": "voting", "votes": [], "tally": {}, "winners": [], "text": ""}
         self.narrator(f"游戏结束，{win['text']}！{win['reason']}。")
         roles = [{
             "seat": p["seat"], "name": p["name"], "char": p["char"], "role": p["role"],
@@ -1235,6 +1243,188 @@ class Game:
                 secrets.append(f"第{n['round']}夜女巫毒了 {self._nm(wa.get('target'))}")
         return {"rounds": rounds, "text": "\n".join(text_lines), "secrets": secrets}
 
+    # ------------------------------------------------------------------ 赛后 VIP 评选
+    def _vip_ctx(self, seat: int) -> dict:
+        """赛后评选上下文：在常规 ctx 上公开全场身份、夜晚隐藏行动与各玩家表现，供 AI 投出 MVP。"""
+        ctx = self.ai_ctx(seat)
+        s = self.s
+        ctx["log"] = ctx["log"][-60:]
+        ctx["vip_roles"] = "、".join(
+            f"{p['seat']}号 {p['name']}（{ROLES[p['role']]['name']}，{'存活' if p['alive'] else '出局'}）"
+            for p in s["players"])
+        ctx["vip_roles_list"] = [
+            {"seat": p["seat"], "role": p["role"], "camp": ROLES[p["role"]]["camp"],
+             "alive": p["alive"], "name": p["name"]} for p in s["players"]]
+        win = s.get("winner") or {}
+        ctx["vip_winner"] = f"{win.get('text', '')}——{win.get('reason', '')}"
+        ctx["vip_winner_side"] = win.get("side")
+        ctx["vip_reveal"] = self._vip_reveal_lines()
+        ctx["vip_stats"] = self._vip_stats_lines()
+        return ctx
+
+    def _vip_reveal_lines(self) -> list[str]:
+        lines: list[str] = []
+        for n in self.s["nights"]:
+            r = n["round"]
+            bits: list[str] = []
+            wt = n.get("wolf_target")
+            if wt is not None:
+                bits.append("狼人袭击 " + self._nm(wt) + ("（自刀）" if n.get("wolf_self_kill") else ""))
+            ga = n.get("guard") or {}
+            if ga.get("alive", True) and ga.get("target") is not None:
+                bits.append("守卫守护 " + self._nm(ga["target"]) + ("（成功守住）" if n.get("guard_saved") else ""))
+            wa = n.get("witch") or {}
+            if wa.get("action") == "save":
+                bits.append("女巫解药救下 " + self._nm(wa.get("target")))
+            elif wa.get("action") == "poison":
+                bits.append("女巫毒杀 " + self._nm(wa.get("target")))
+            sc = n.get("seer")
+            if sc:
+                bits.append(f"预言家查验 {self._nm(sc['target'])}→{'狼人' if sc.get('wolf') else '好人'}")
+            if bits:
+                lines.append(f"第{r}夜：" + "；".join(bits))
+        return lines
+
+    def _vip_stats_lines(self) -> list[str]:
+        """各玩家本局表现数据（票型命中、查验、用药、守护、开枪），供 AI 评选 MVP 参考。"""
+        s = self.s
+        cast: dict[int, list[int]] = {}
+        for d in s["days"]:
+            for rec in (d.get("vote"), d.get("pk")):
+                if not rec:
+                    continue
+                for v in rec.get("votes") or []:
+                    if v.get("to") is not None:
+                        cast.setdefault(v["from"], []).append(v["to"])
+        out = []
+        for p in s["players"]:
+            seat, role = p["seat"], p["role"]
+            camp = ROLES[role]["camp"]
+            votes = cast.get(seat, [])
+            if camp == "wolf":
+                hits = sum(1 for t in votes if not rules.is_wolf(self.player(t)["role"]))
+                bits = [f"白天投票 {len(votes)} 次，投到好人 {hits} 次"]
+            else:
+                hits = sum(1 for t in votes if rules.is_wolf(self.player(t)["role"]))
+                bits = [f"白天投票 {len(votes)} 次，投中狼人 {hits} 次"]
+            if role == "seer":
+                checks = s["seer"]["checks"]
+                bits.append(f"预言家查验 {len(checks)} 次，查出狼人 {sum(1 for c in checks if c['wolf'])} 次")
+            elif role == "witch":
+                hist = s["witch"]["history"]
+                saves = sum(1 for h in hist if h.get("action") == "save")
+                poisons = [h for h in hist if h.get("action") == "poison"]
+                seg = f"女巫用药：解药救下 {saves} 人"
+                if poisons:
+                    seg += "，毒杀 " + "、".join(
+                        self._nm(h.get("target")) + ("（狼人）" if rules.is_wolf(self.player(h["target"])["role"]) else "（好人）")
+                        for h in poisons)
+                bits.append(seg)
+            elif role == "guard":
+                hist = s["guard"]["history"]
+                saved = sum(1 for n in s["nights"] if n.get("guard_saved"))
+                bits.append(f"守卫守护 {len(hist)} 夜，成功守住 {saved} 次")
+            if role in ("hunter", "wolfking"):
+                for h in [x for x in s["hunter_shots"] if x["seat"] == seat]:
+                    bits.append(f"开枪带走 {self._nm(h['target'])}" if h.get("target") else "选择不开枪")
+            out.append(f"{seat}号 {p['name']}（{ROLES[role]['name']}·{'存活' if p['alive'] else '出局'}）：" + "；".join(bits))
+        return out
+
+    def _vip_fallback_target(self, seat: int) -> int | None:
+        cands = [p["seat"] for p in self.s["players"] if p["seat"] != seat]
+        if not cands:
+            return None
+        side = (self.s.get("winner") or {}).get("side")
+        winners = [q for q in self.s["players"] if q["seat"] in cands and q["alive"]
+                   and side and ROLES[q["role"]]["camp"] == side]
+        pool = [q["seat"] for q in winners] or cands
+        return self.ai.rng.choice(pool)
+
+    def _collect_vip_votes(self, ai_players: list[dict]) -> list[dict]:
+        if not ai_players:
+            return []
+        s = self.s
+        jobs = []
+        for p in ai_players:
+            cands = [q["seat"] for q in s["players"] if q["seat"] != p["seat"]]
+            jobs.append((p, self._vip_ctx(p["seat"]), cands))
+
+        def work(job):
+            p, ctx, cands = job
+            try:
+                res = self.ai.vote_vip(ctx, cands)
+            except Exception:  # noqa: BLE001
+                LOG.warning("VIP 投票失败，使用启发式：%s", p["seat"], exc_info=True)
+                res = {}
+            t = res.get("target") if isinstance(res, dict) else None
+            if t not in cands:
+                t = self._vip_fallback_target(p["seat"])
+            reason = str((res or {}).get("reason") or "").strip()[:40] or "这局发挥最好。"
+            return {"seat": p["seat"], "name": p["name"], "char": p["char"],
+                    "target": t, "target_name": self.player(t)["name"] if t else "",
+                    "reason": reason, "human": False}
+
+        if len(jobs) == 1:
+            return [work(jobs[0])]
+        with ThreadPoolExecutor(max_workers=min(3, len(jobs))) as ex:
+            return list(ex.map(work, jobs))
+
+    def vip_vote(self, target) -> dict:
+        """赛后 VIP 评选：人类玩家投票 + 并发收集全体 AI 玩家的投票 → 统计本局 VIP。"""
+        s = self.s
+        if not s["finished"]:
+            raise GameError("本局尚未结束，不能进行 VIP 评选")
+        v = s.get("vip")
+        if not v:
+            raise GameError("本局不支持 VIP 评选")
+        if v.get("status") == "done":
+            raise ConflictError("本局 VIP 评选已经完成")
+        human = self.human()
+        candidates = [p["seat"] for p in s["players"] if p["seat"] != human["seat"]]
+        target = self._seat_arg(target, candidates, "VIP 候选人")
+        votes = [{
+            "seat": human["seat"], "name": human["name"], "char": human["char"],
+            "target": target, "target_name": self.player(target)["name"],
+            "reason": "我认为这局他/她玩得最好", "human": True,
+        }]
+        votes += self._collect_vip_votes([p for p in s["players"] if not p["human"]])
+        votes.sort(key=lambda x: x["seat"])
+        tally: Counter = Counter(x["target"] for x in votes if x["target"] is not None)
+        top = max(tally.values()) if tally else 0
+        winners = sorted(t for t, c in tally.items() if c == top) if top else []
+        if len(winners) == 1:
+            text = f"本局 VIP：{self._nm(winners[0])}（{tally[winners[0]]} 票）"
+        elif winners:
+            text = "本局 VIP 并列：" + "、".join(f"{self._nm(w)}（{tally[w]} 票）" for w in winners)
+        else:
+            text = "本局 VIP：无人得票"
+        v.update({
+            "status": "done", "votes": votes,
+            "tally": {str(k): c for k, c in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))},
+            "winners": winners, "text": text,
+        })
+        s["log"].append(f"【本局 VIP】{text}")
+        s["version"] += 1
+        return self.view()
+
+    def _vip_view(self) -> dict | None:
+        v = self.s.get("vip")
+        if not v:
+            return None
+        if v.get("status") != "done":
+            human = self.human()
+            return {
+                "status": "voting",
+                "candidates": [{
+                    "seat": p["seat"], "name": p["name"], "char": p["char"],
+                    "role_name": ROLES[p["role"]]["name"], "human": p["human"],
+                } for p in self.s["players"] if p["seat"] != human["seat"]],
+            }
+        tally = [{"seat": int(k), "name": self.player(int(k))["name"], "votes": c}
+                 for k, c in v.get("tally", {}).items()]
+        return {"status": "done", "votes": v.get("votes", []), "tally": tally,
+                "winners": v.get("winners", []), "text": v.get("text", "")}
+
     # ------------------------------------------------------------------ 视图
     def _phase_label(self) -> str:
         stage = self.s["stage"]
@@ -1297,7 +1487,7 @@ class Game:
         return {
             "sid": s["sid"], "round": s["round"], "phase": s["phase"], "stage": s["stage"],
             "phase_label": self._phase_label(), "board": s["board"],
-            "engine": s.get("engine") or "qwen",
+            "engine": s.get("engine") or DEFAULT_ENGINE,
             "board_info": {"id": board["id"], "name": board["name"], "subtitle": board["subtitle"],
                            "players": board["players"], "roles": dict(board["roles"])},
             "seats": seats, "human": human_info,
@@ -1306,6 +1496,7 @@ class Game:
             "log": list(s["log"]),
             "finished": s["finished"], "winner": s["winner"],
             "review": s.get("review") if s["finished"] else None,
+            "vip": self._vip_view() if s["finished"] else None,
             "version": s["version"],
         }
 
@@ -1316,11 +1507,12 @@ class Game:
     @classmethod
     def restore(cls, state: dict, llm=None) -> "Game":
         state.setdefault("board", rules.DEFAULT_BOARD)
-        state.setdefault("engine", "qwen")
+        state.setdefault("engine", DEFAULT_ENGINE)
         state.setdefault("guard", {"last": None, "history": []})
         state.setdefault("idiot", {"revealed": None})
         state.setdefault("nights", [])
         state.setdefault("days", [])
         state.setdefault("hunter_shots", [])
         state.setdefault("review", None)
+        state.setdefault("vip", None)
         return cls(state, llm=llm)

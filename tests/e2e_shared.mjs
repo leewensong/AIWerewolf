@@ -17,6 +17,8 @@ const PW = process.env.JUBEN_PW || fs.readFileSync(PW_FILE, 'utf8').trim();
 const OUT = process.env.WEREWOLF_E2E_OUT || '/tmp/e2e_8082';
 const BOARD = process.env.WEREWOLF_BOARD || '12p_langwang_shouwei';
 const EXPECT_SEATS = BOARD.startsWith('12') ? 12 : (BOARD.startsWith('10') ? 10 : 9);
+const ENGINE = process.env.WEREWOLF_ENGINE || ''; // 留空=沿用大厅默认引擎
+const VIP_WAIT_S = Number(process.env.WEREWOLF_E2E_VIP_WAIT_S) || 180;
 fs.mkdirSync(OUT, { recursive: true });
 
 const report = { lobby: {}, wolf: {}, audio: [], ws: [], outside: [], bad: [], pageErrors: [], consoleErrors: [], steps: [] };
@@ -122,6 +124,18 @@ report.wolf.thumbsOk = await popup.evaluate(
 );
 report.wolf.services = (await popup.locator('#lobby-services').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
 report.wolf.boards = await popup.locator('.board-card').evaluateAll((els) => els.map((e) => ({ id: e.dataset.board, name: e.querySelector('.board-name')?.textContent, selected: e.classList.contains('selected') })));
+report.wolf.llmCards = await popup.locator('.llm-card').evaluateAll((els) => els.map((e) => ({
+  id: e.dataset.llm, selected: e.classList.contains('selected'),
+  name: (e.querySelector('.llm-name')?.textContent || '').trim(),
+  sub: (e.querySelector('.llm-sub')?.textContent || '').trim(),
+  model: (e.querySelector('.llm-model')?.textContent || '').trim(),
+})));
+report.wolf.engineDefault = (report.wolf.llmCards.find((c) => c.selected) || {}).id || '';
+if (ENGINE) {
+  await popup.locator(`.llm-card[data-llm="${ENGINE}"]`).click();
+  await sleep(150);
+  report.wolf.engineSelectedAfterClick = (await popup.locator('.llm-card.selected').getAttribute('data-llm').catch(() => ''));
+}
 await popup.screenshot({ path: `${OUT}/01-wolf-lobby.png` });
 if (report.wolf.url !== PREFIX) throw new Error('狼人杀页面地址不符：' + report.wolf.url);
 if (report.wolf.cards !== 12) throw new Error('期望 12 张角色卡，实际 ' + report.wolf.cards);
@@ -238,6 +252,38 @@ if (report.wolf.finished) {
   report.wolf.reviewBlocks = await popup.locator('#end-review .rv-block').count().catch(() => 0);
   report.wolf.reviewSecrets = await popup.locator('#end-review .rv-secret').count().catch(() => 0);
   await popup.screenshot({ path: `${OUT}/05-wolf-review.png` }).catch(() => {});
+  // 赛后全员 VIP 投票：选候选人 → 确认 → 等结果卡片（AI 并发投票需数秒~十几秒）
+  const vip = { visible: false, submitted: false, done: false };
+  try {
+    await popup.waitForSelector('#end-vip:not([hidden]) .vip-card', { timeout: 8000 });
+    vip.visible = true;
+    if (await popup.locator('#end-vip .vip-card.done').count()) {
+      vip.alreadyDone = true;
+    } else {
+      await popup.waitForSelector('#end-vip .vip-cand', { timeout: 60000 });
+      vip.candCount = await popup.locator('#end-vip .vip-cand').count();
+      vip.submitDisabledBefore = await popup.locator('#vip-submit').isDisabled();
+      await popup.locator('#end-vip .vip-cand').first().click();
+      await sleep(120);
+      vip.picked = (await popup.locator('#end-vip .vip-cand.picked').innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+      vip.submitEnabledAfter = await popup.locator('#vip-submit').isEnabled();
+      await popup.screenshot({ path: `${OUT}/06-wolf-vip-vote.png` }).catch(() => {});
+      await popup.click('#vip-submit');
+      vip.submitted = true;
+      await popup.waitForSelector('#end-vip .vip-card.done', { timeout: VIP_WAIT_S * 1000 });
+    }
+    vip.done = true;
+  } catch (e) { vip.error = String(e).slice(0, 300); }
+  if (vip.done) {
+    vip.text = (await popup.locator('#end-vip .vip-winner-line').innerText().catch(() => '')).trim();
+    vip.barCount = await popup.locator('#end-vip .vip-bar').count().catch(() => 0);
+    vip.winBarCount = await popup.locator('#end-vip .vip-bar.is-win').count().catch(() => 0);
+    vip.voterCount = await popup.locator('#end-vip .vip-voter').count().catch(() => 0);
+    vip.voterMe = await popup.locator('#end-vip .vip-voter.is-me').count().catch(() => 0);
+    vip.votersText = (await popup.locator('#end-vip .vip-voters').innerText().catch(() => '')).slice(0, 1000);
+    await popup.screenshot({ path: `${OUT}/07-wolf-vip-result.png` }).catch(() => {});
+  }
+  report.wolf.vip = vip;
 }
 
 const probe = await popup.evaluate(() => ({ audio: window.__probe.audio, ws: window.__wsStat, entries: performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /audio|api\/|assets\//.test(n)).slice(0, 40) }));
@@ -260,7 +306,12 @@ report.ok = report.bad.length === 0 && report.pageErrors.length === 0 && report.
   && report.outside.length === 0
   && report.wolf.finished === true
   && report.wolf.reviewBlocks > 0
-  && /第 1 夜/.test(report.wolf.reviewText || '');
+  && /第 1 夜/.test(report.wolf.reviewText || '')
+  && !!(report.wolf.vip && report.wolf.vip.visible && report.wolf.vip.done)
+  && report.wolf.vip.voterCount === EXPECT_SEATS
+  && report.wolf.vip.winBarCount > 0
+  && /VIP/.test(report.wolf.vip.text || '')
+  && (!ENGINE || report.wolf.engineSelectedAfterClick === ENGINE);
 
 fs.writeFileSync(`${OUT}/result.json`, JSON.stringify(report, null, 1));
 console.log(JSON.stringify(report, null, 1));

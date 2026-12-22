@@ -1,5 +1,10 @@
 # -*- coding: utf-8 -*-
-"""LLM 客户端与引擎注册表：OpenAI 兼容接口（Splash 本地 Qwen4 / Ollama 云端 DeepSeek）。"""
+"""LLM 客户端与引擎注册表：OpenAI 兼容接口（Splash 本地 Qwen4 / Ollama 云端 DeepSeek）。
+
+默认引擎：DeepSeek 1214（deepseek-v4.1-flash:1214-cloud），开启 thinking、思考强度 max。
+注意：开启思考后 reasoning 与正文共用 max_tokens 预算，必须在正文预算上追加思考预算，
+否则思考会把 token 吃光导致正文为空（finish_reason=length）。
+"""
 
 from __future__ import annotations
 
@@ -12,16 +17,27 @@ import urllib.request
 DEFAULT_BASE_URL = "http://127.0.0.1:8010/v1"
 DEFAULT_MODEL = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
 DEEPSEEK_BASE_URL = "http://127.0.0.1:11434/v1"
-DEEPSEEK_MODEL = "deepseek-v4.1-flash:1017-cloud"
-DEFAULT_ENGINE = "qwen"
+DEEPSEEK_MODEL = "deepseek-v4.1-flash:1214-cloud"
+DEFAULT_ENGINE = "deepseek"
+
+# 各思考强度需要额外追加的 token 预算（reasoning + 正文共用 max_tokens）
+THINKING_EXTRA_TOKENS = {"low": 768, "medium": 1536, "high": 2560, "max": 3584}
+THINKING_RETRY_EXTRA = 2048
 
 
 class LLMError(RuntimeError):
     pass
 
 
+def _deepseek_reasoning() -> str | None:
+    raw = os.environ.get("WEREWOLF_DEEPSEEK_REASONING")
+    if raw is None:
+        return "max"  # 缺省：开 thinking，思考强度最高
+    return raw.strip() or None
+
+
 def engine_specs() -> list[dict]:
-    """可用 AI 引擎列表（环境变量可覆盖地址/模型）。"""
+    """可用 AI 引擎列表（环境变量可覆盖地址/模型/思考强度/超时）。"""
     return [
         {
             "id": "qwen",
@@ -31,17 +47,19 @@ def engine_specs() -> list[dict]:
             "base_url": os.environ.get("WEREWOLF_LLM_URL") or DEFAULT_BASE_URL,
             "desc": "本机 Splash 推理 · 离线稳定",
             "reasoning_effort": None,
+            "timeout": float(os.environ.get("WEREWOLF_LLM_TIMEOUT") or 40.0),
             "api_key": os.environ.get("WEREWOLF_LLM_KEY") or None,
         },
         {
             "id": "deepseek",
-            "name": "DeepSeek 云端",
+            "name": "DeepSeek 1214",
             "short": "DeepSeek",
             "model": os.environ.get("WEREWOLF_DEEPSEEK_MODEL") or DEEPSEEK_MODEL,
             "base_url": os.environ.get("WEREWOLF_DEEPSEEK_URL") or DEEPSEEK_BASE_URL,
-            "desc": "DeepSeek-V4.1 Flash · Ollama 云端",
-            # 云端 DeepSeek 默认是思考模型：不关思考会先把 token 花在 reasoning 上，导致正文为空/超长
-            "reasoning_effort": os.environ.get("WEREWOLF_DEEPSEEK_REASONING", "none") or None,
+            "desc": "DeepSeek-V4.1 Flash 1214 · 思考强度 Max · Ollama 云端",
+            # 默认开启 thinking，思考强度 max（WEREWOLF_DEEPSEEK_REASONING=none 可关闭）
+            "reasoning_effort": _deepseek_reasoning(),
+            "timeout": float(os.environ.get("WEREWOLF_DEEPSEEK_TIMEOUT") or 120.0),
             "api_key": os.environ.get("WEREWOLF_DEEPSEEK_KEY") or os.environ.get("DEEPSEEK_API_KEY") or None,
         },
     ]
@@ -66,20 +84,29 @@ class LLMClient:
         self.api_key = api_key
 
     @classmethod
-    def for_engine(cls, engine_id: str, timeout: float = 40.0) -> "LLMClient":
+    def for_engine(cls, engine_id: str, timeout: float | None = None) -> "LLMClient":
         spec = get_engine(engine_id or DEFAULT_ENGINE)
         if spec is None:
             raise ValueError(f"未知 AI 引擎: {engine_id}")
-        return cls(base_url=spec["base_url"], model=spec["model"], timeout=timeout,
+        return cls(base_url=spec["base_url"], model=spec["model"],
+                   timeout=timeout or float(spec.get("timeout") or 40.0),
                    engine_id=spec["id"], reasoning_effort=spec.get("reasoning_effort"),
                    api_key=spec.get("api_key"))
 
+    def _thinking_on(self) -> bool:
+        effort = str(self.reasoning_effort or "").strip().lower()
+        return bool(effort) and effort != "none"
+
     def _payload(self, messages: list[dict], temperature: float, max_tokens: int) -> dict:
+        budget = int(max_tokens)
+        if self._thinking_on():
+            effort = str(self.reasoning_effort).strip().lower()
+            budget += THINKING_EXTRA_TOKENS.get(effort, 2048)
         payload = {
             "model": self.model,
             "messages": messages,
             "temperature": temperature,
-            "max_tokens": max_tokens,
+            "max_tokens": budget,
             "stream": False,
         }
         if self.reasoning_effort:
@@ -94,19 +121,30 @@ class LLMClient:
 
     def complete(self, messages: list[dict], temperature: float = 0.8,
                  max_tokens: int = 300) -> str:
-        body = json.dumps(self._payload(messages, temperature, max_tokens), ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(self.base_url + "/chat/completions", data=body, headers=self._headers())
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            content = data["choices"][0]["message"].get("content")
-            if not isinstance(content, str) or not content.strip():
-                raise LLMError("模型返回为空")
-            return content.strip()
-        except LLMError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            raise LLMError(f"LLM 请求失败: {exc}") from exc
+        budget = max_tokens
+        last_err: LLMError | None = None
+        for attempt in range(2):
+            body = json.dumps(self._payload(messages, temperature, budget), ensure_ascii=False).encode("utf-8")
+            req = urllib.request.Request(self.base_url + "/chat/completions", data=body, headers=self._headers())
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                choice = data["choices"][0]
+                content = choice["message"].get("content")
+                if isinstance(content, str) and content.strip():
+                    return content.strip()
+                finish = choice.get("finish_reason")
+                last_err = LLMError("模型返回为空" + ("（思考耗尽 token 预算）" if finish == "length" else ""))
+                # 开启思考时思考可能吃光预算 → 追加预算重试一次
+                if attempt == 0 and finish == "length" and self._thinking_on():
+                    budget += THINKING_RETRY_EXTRA
+                    continue
+                raise last_err
+            except LLMError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                raise LLMError(f"LLM 请求失败: {exc}") from exc
+        raise last_err or LLMError("模型返回为空")
 
     def health(self, timeout: float = 2.5) -> dict:
         started = time.time()

@@ -36,6 +36,10 @@ let toastTimer = null;
 // 当前人类操作 UI 状态
 let ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
 
+// 赛后 VIP 评选 UI 状态
+let vipPick = null;
+let vipBusy = false;
+
 // ------------------------------ API 封装 ------------------------------
 async function api(method, url, body) {
   const opts = { method, headers: {} };
@@ -587,6 +591,10 @@ function resetGameView() {
   activePlayback = null;
   voteChips = new Map();
   ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
+  vipPick = null;
+  vipBusy = false;
+  const endVip = $('#end-vip');
+  if (endVip) { endVip.hidden = true; endVip.innerHTML = ''; }
   face.person = null;
   cancelRecording();
   if (face.inited) { try { face.renderer.stop(); } catch (e) {} }
@@ -1576,6 +1584,107 @@ function switchEndTab(tab) {
   if (pv) pv.hidden = cur !== 'review';
 }
 
+// ------------------------------ 赛后 VIP 评选 ------------------------------
+function vipSeatName(seat) {
+  const p = state && state.seats ? state.seats.find((x) => x.seat === seat) : null;
+  return p ? p.name : '';
+}
+
+function renderVip(vip) {
+  const el = $('#end-vip');
+  if (!el) return;
+  if (!vip) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  if (vip.status === 'done') {
+    vipPick = null;
+    const winners = new Set(vip.winners || []);
+    const total = (vip.votes || []).length || 1;
+    const bars = (vip.tally || []).map((t) => {
+      const win = winners.has(t.seat);
+      const pct = Math.max(8, Math.round((t.votes / total) * 100));
+      return `<div class="vip-bar${win ? ' is-win' : ''}">
+          <span class="vip-bar-name">${win ? '🏆 ' : ''}${t.seat}号 ${escapeHtml(t.name)}</span>
+          <span class="vip-bar-track"><i style="width:${pct}%"></i></span>
+          <span class="vip-bar-num">${t.votes} 票</span>
+        </div>`;
+    }).join('');
+    const voters = (vip.votes || []).map((v) => `<div class="vip-voter${v.human ? ' is-me' : ''}">
+        <span class="vip-voter-from">${v.seat}号 ${escapeHtml(v.name)}${v.human ? '（你）' : ''}</span>
+        <span class="vip-voter-arrow">→</span>
+        <span class="vip-voter-to">${v.target}号 ${escapeHtml(v.target_name || vipSeatName(v.target))}</span>
+        ${v.reason ? `<span class="vip-voter-why">「${escapeHtml(v.reason)}」</span>` : ''}
+      </div>`).join('');
+    el.innerHTML = `<div class="vip-card done">
+        <div class="vip-title">🏆 本局 VIP 评选结果</div>
+        <div class="vip-winner-line">${escapeHtml(vip.text || '')}</div>
+        <div class="vip-bars">${bars}</div>
+        <div class="vip-voters-title">全体投票明细（${total} 人）</div>
+        <div class="vip-voters">${voters}</div>
+      </div>`;
+    return;
+  }
+  if (vipBusy) {
+    el.innerHTML = `<div class="vip-card">
+        <div class="vip-title">🏆 本局 VIP 评选</div>
+        <div class="vip-loading"><span class="spinner"></span>AI 玩家们正在投票评选本局 VIP……（需要十几秒，请稍候）</div>
+      </div>`;
+    return;
+  }
+  const cands = vip.candidates || [];
+  el.innerHTML = `<div class="vip-card">
+      <div class="vip-title">🏆 本局 VIP 评选 · 请投出你的一票</div>
+      <div class="vip-sub">本局已结束：全体玩家（人类 + AI）再投一次票——<b>你认为这局谁玩得最好，就投给谁</b>；得票最多者当选<b>本局 VIP</b>。不能投自己。</div>
+      <div class="vip-cands">${cands.map((c) => `<button type="button" class="vip-cand${vipPick === c.seat ? ' picked' : ''}" data-vip="${c.seat}">
+          <img src="assets/thumbs/${c.char}.jpg" alt="">
+          <span class="vip-cand-name">${c.seat}号 ${escapeHtml(c.name)}</span>
+          <span class="vip-cand-role">${escapeHtml(c.role_name || '')}</span>
+        </button>`).join('')}</div>
+      <div class="vip-actions">
+        <span class="vip-hint" id="vip-hint">${vipPick != null ? `你选择投给 <b>${vipPick}号 ${escapeHtml(vipSeatName(vipPick))}</b>` : '请点击上方卡片选择你要投票的玩家'}</span>
+        <button type="button" class="primary-btn small" id="vip-submit" ${vipPick == null ? 'disabled' : ''}>投给 TA · 确认</button>
+      </div>
+    </div>`;
+}
+
+async function submitVipVote() {
+  if (!sid || !state || !state.vip || state.vip.status !== 'voting' || vipPick == null || vipBusy) return;
+  vipBusy = true;
+  renderVip(state.vip);
+  try {
+    const res = await api('POST', `api/game/${sid}/vip-vote`, { target: vipPick });
+    if (!res.ok || res.data.error) {
+      toast(res.data.error || 'VIP 投票失败', true);
+      if (res.data && res.data.state) state = res.data.state;
+      vipBusy = false;
+      renderVip(state.vip);
+      return;
+    }
+    if (res.data.state) {
+      state = res.data.state;
+      renderHud();
+      renderMeCard();
+      syncSeatsFromState();
+    }
+    vipBusy = false;
+    renderVip(state.vip);
+    toast('本局 VIP 评选结果已揭晓');
+  } catch (e) {
+    vipBusy = false;
+    toast('VIP 投票失败：' + ((e && e.message) || e), true);
+    renderVip(state.vip);
+  }
+}
+
+function onEndVipClick(e) {
+  const cand = e.target.closest('[data-vip]');
+  if (cand && !vipBusy) {
+    vipPick = Number(cand.dataset.vip);
+    renderVip(state ? state.vip : null);
+    return;
+  }
+  if (e.target.closest('#vip-submit')) submitVipVote();
+}
+
 function showEndOverlay(tab = 'roles') {
   if (!state || !state.finished || !state.winner) return;
   const ov = $('#overlay-end');
@@ -1604,6 +1713,7 @@ function showEndOverlay(tab = 'roles') {
     rolesEl.appendChild(div);
   });
   renderReview(state.review);
+  renderVip(state.vip);
   switchEndTab(tab);
   ov.hidden = false;
   renderDraftBox();
@@ -1631,6 +1741,7 @@ async function init() {
   $('#btn-view-table').addEventListener('click', () => { $('#overlay-end').hidden = true; });
   $('#btn-review').addEventListener('click', () => showEndOverlay('review'));
   $$('.end-tab').forEach((b) => b.addEventListener('click', () => switchEndTab(b.dataset.tab)));
+  if ($('#end-vip')) $('#end-vip').addEventListener('click', onEndVipClick);
   $('#dock').addEventListener('click', (e) => {
     if (e.target.closest('#need-confirm')) { onDockConfirm(); return; }
     onDockClick(e);

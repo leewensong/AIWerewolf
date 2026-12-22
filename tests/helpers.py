@@ -31,6 +31,7 @@ class ScriptedAI(LocalAI):
         self.hunter = {"target": None, "words": "我是猎人，这一枪带走你。"}
         self.guard_target = None         # None=空守 | int | callable(ctx, candidates, last) -> int|None
         self.speech_text = "我是好人，先听后面的发言，过。"
+        self.vip_votes = {}              # seat -> target | callable(ctx, candidates)（赛后 VIP 评选）
 
     def _pick(self, spec, ctx, candidates, *extra):
         if callable(spec):
@@ -105,6 +106,20 @@ class ScriptedAI(LocalAI):
         if target not in candidates:
             target = None
         return {"target": target, "words": self.hunter.get("words", "我是猎人。")}
+
+    def vote_vip(self, ctx, candidates):
+        """赛后 VIP 评选：默认把票投给座位号最小的候选人（测试可用 vip_votes 精确指定）。"""
+        seat = ctx["me"]["seat"]
+        spec = self.vip_votes.get(seat)
+        if callable(spec):
+            t = spec(ctx, candidates)
+        elif spec is not None:
+            t = spec
+        else:
+            t = candidates[0] if candidates else None
+        if t not in candidates:
+            t = candidates[0] if candidates else None
+        return {"target": t, "reason": f"脚本：投给 {t} 号"}
 
 
 def make_game(roles: list[str], human_seat: int = 9, human_role: str | None = None,

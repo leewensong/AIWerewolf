@@ -195,6 +195,7 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertGreaterEqual(len(st["alive_seats"]), 7)
         self.assertLessEqual(len(st["alive_seats"]), 9)
         self.assertFalse(st["finished"])
+        self.assertIsNone(st.get("vip"))
         # 存档已落盘
         self.assertTrue((Path(self.tmpdir.name) / f"{sid}.json").exists())
 
@@ -288,6 +289,45 @@ class ApiTestCase(AioHTTPTestCase):
         # 结束后再提交 → 409
         r = await self.client.post(f"/api/game/{sid}/action", json={"version": final["version"]})
         self.assertEqual(r.status, 409)
+
+        # ---------------- 赛后「本局 VIP」评选 ----------------
+        self.assertEqual(final["vip"]["status"], "voting")
+        vip_cands = [c["seat"] for c in final["vip"]["candidates"]]
+        self.assertEqual(len(vip_cands), 9 - 1)
+        human_seat = final["human"]["seat"]
+        self.assertNotIn(human_seat, vip_cands)
+        # 非法目标（自己 / 不存在的座位）→ 400，状态不变
+        for bad in (human_seat, 999, None):
+            r = await self.client.post(f"/api/game/{sid}/vip-vote", json={"target": bad})
+            self.assertEqual(r.status, 400, f"bad={bad}")
+        r = await self.client.get(f"/api/game/{sid}/state")
+        self.assertEqual((await r.json())["state"]["vip"]["status"], "voting")
+        # 正常投票 → 200，票数 = 人数，winners 非空
+        r = await self.client.post(f"/api/game/{sid}/vip-vote", json={"target": vip_cands[0]})
+        self.assertEqual(r.status, 200)
+        vd = await r.json()
+        self.assertEqual(vd["sid"], sid)
+        vip = vd["state"]["vip"]
+        self.assertEqual(vip["status"], "done")
+        self.assertEqual(len(vip["votes"]), 9)
+        self.assertTrue(vip["winners"])
+        self.assertEqual(sum(t["votes"] for t in vip["tally"]), 9)
+        by_seat = {x["seat"]: x for x in vip["votes"]}
+        self.assertTrue(by_seat[human_seat]["human"])
+        self.assertEqual(by_seat[human_seat]["target"], vip_cands[0])
+        for s, x in by_seat.items():
+            self.assertNotEqual(x["target"], s)
+        self.assertTrue(vip["text"].startswith("本局 VIP"))
+        # 再投 → 409（带最新 state）
+        r = await self.client.post(f"/api/game/{sid}/vip-vote", json={"target": vip_cands[1]})
+        self.assertEqual(r.status, 409)
+        body = await r.json()
+        self.assertEqual(body["code"], "conflict")
+        self.assertEqual(body["state"]["vip"]["status"], "done")
+        # 落盘恢复后 VIP 结果保持
+        self.client.app["store"].games.clear()
+        r = await self.client.get(f"/api/game/{sid}/state")
+        self.assertEqual((await r.json())["state"]["vip"]["text"], vip["text"])
 
         # state 接口与最终视图一致；清掉内存缓存后从磁盘恢复一致
         r = await self.client.get(f"/api/game/{sid}/state")
@@ -515,7 +555,12 @@ class ApiTestCase(AioHTTPTestCase):
         meta = await r.json()
         ids = [x["id"] for x in meta["llms"]]
         self.assertEqual(ids, ["qwen", "deepseek"])
-        self.assertEqual(meta["default_llm"], "qwen")
+        self.assertEqual(meta["default_llm"], "deepseek")
+        ds = next(x for x in meta["llms"] if x["id"] == "deepseek")
+        self.assertEqual(ds["model"], "deepseek-v4.1-flash:1214-cloud")
+        self.assertTrue(ds["default"])
+        self.assertIn("1214", ds["name"])
+        self.assertIn("Max", ds["desc"])
         self.assertFalse(meta["asr_enabled"])
         # 选择 DeepSeek 引擎开局
         r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "engine": "deepseek"})
@@ -524,6 +569,14 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(data["state"]["engine"], "deepseek")
         sid = data["sid"]
         r = await self.client.get(f"/api/game/{sid}/state")
+        self.assertEqual((await r.json())["state"]["engine"], "deepseek")
+        # 未结束不能进行 VIP 评选 → 400
+        r = await self.client.post(f"/api/game/{sid}/vip-vote", json={"target": 1})
+        self.assertEqual(r.status, 400)
+        self.assertIn("结束", (await r.json())["error"])
+        # 缺省引擎（不传 engine）= deepseek（1214 · thinking max）
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia"})
+        self.assertEqual(r.status, 200)
         self.assertEqual((await r.json())["state"]["engine"], "deepseek")
         # 非法引擎
         r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "engine": "gpt-99"})
@@ -535,11 +588,14 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(r.status, 503)
         self.assertIn("语音识别", (await r.json())["error"])
         html = await (await self.client.get("/")).text()
-        for needle in ('id="llm-row"', 'id="draft-input"', 'id="draft-wrap"'):
+        for needle in ('id="llm-row"', 'id="draft-input"', 'id="draft-wrap"', 'id="end-vip"'):
             self.assertIn(needle, html)
         js = await (await self.client.get("/static/app.js")).text()
-        for needle in ("api/asr", "btn-mic", "speakDraft", "draft-input", "renderLlmRow", "eventBusyLabel"):
+        for needle in ("api/asr", "btn-mic", "speakDraft", "draft-input", "renderLlmRow", "eventBusyLabel",
+                       "vip-vote", "renderVip", "submitVipVote"):
             self.assertIn(needle, js)
+        css = await (await self.client.get("/static/style.css")).text()
+        self.assertIn(".end-vip", css)
 
 
 if __name__ == "__main__":

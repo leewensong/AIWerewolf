@@ -439,6 +439,33 @@ async def api_action(request):
         return ok({"sid": sid, **res})
 
 
+async def api_vip_vote(request):
+    """赛后「本局 VIP」评选：提交人类的这一票，随即并发收集全体 AI 玩家的投票并统计本局 VIP。"""
+    sid, game, e = await _load(request)
+    if e:
+        return e
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return err("请求格式无效")
+    if not isinstance(body, dict):
+        return err("请求格式无效")
+    store: GameStore = request.app["store"]
+    async with store.lock(sid):
+        try:
+            view = await asyncio.to_thread(game.vip_vote, body.get("target"))
+        except ConflictError as exc:
+            return ok({"error": str(exc), "code": "conflict", "sid": sid,
+                       "events": [], "need": game.s["need"], "state": game.view()}, 409)
+        except GameError as exc:
+            return err(str(exc), 400)
+        except Exception as exc:  # noqa: BLE001
+            LOG.exception("vip vote failed")
+            return err(f"VIP 评选失败：{exc}", 500)
+        store.save(game)
+        return ok({"sid": sid, "events": [], "need": game.s["need"], "state": view})
+
+
 async def api_asr(request):
     """玩家语音识别：接收前端解码好的 16kHz 单声道 PCM16（或 WAV），转发给本地 ASR worker。"""
     app = request.app
@@ -673,6 +700,7 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app.router.add_get("/api/game/{sid}/state", api_state)
     app.router.add_post("/api/game/{sid}/advance", api_advance)
     app.router.add_post("/api/game/{sid}/action", api_action)
+    app.router.add_post("/api/game/{sid}/vip-vote", api_vip_vote)
     app.router.add_post("/api/game/{sid}/audio", api_audio)
     app.router.add_post("/api/asr", api_asr)
     return app
@@ -693,7 +721,7 @@ def main():
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     stub = args.stub or os.environ.get("WEREWOLF_AI", "llm") == "stub"
-    llm_client = None if stub else LLMClient()
+    llm_client = None if stub else LLMClient.for_engine(DEFAULT_ENGINE)
     tts_enabled = not args.no_tts and os.environ.get("WEREWOLF_TTS", "1") != "0"
     face_enabled = not args.no_face and os.environ.get("WEREWOLF_FACE", "1") != "0"
     asr_enabled = not args.no_asr and os.environ.get("WEREWOLF_ASR", "1") != "0"

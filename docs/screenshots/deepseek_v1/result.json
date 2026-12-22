@@ -1,0 +1,93 @@
+{
+ "lobby": {},
+ "wolf": {
+  "llmCards": [
+   {
+    "id": "qwen",
+    "selected": false,
+    "name": "Qwen4 本地",
+    "sub": "本机 Splash 推理 · 离线稳定",
+    "model": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+   },
+   {
+    "id": "deepseek",
+    "selected": true,
+    "name": "DeepSeek 1214默认",
+    "sub": "DeepSeek-V4.1 Flash 1214 · 思考强度 Max · Ollama 云端",
+    "model": "deepseek-v4.1-flash:1214-cloud"
+   }
+  ],
+  "checks": {
+   "defaultSelectedDeepseek": true,
+   "othersNotSelected": true,
+   "nameOk": true,
+   "descMaxOk": true,
+   "modelOk": true
+  },
+  "startElapsedS": 36,
+  "seats": 9,
+  "newGamePostBody": "{\"avatar\":\"linzhixia\",\"board\":\"9p_yunvlie\",\"engine\":\"deepseek\"}",
+  "newGameEngine": "deepseek",
+  "firstSpeech": {
+   "elapsedS": 10,
+   "stageName": "苏禾",
+   "stageText": "家人们，1号预言家，直接起跳不藏着！昨晚我验的2号陈实，狼人，第一晚就开张，这波舒服了。2号你待会儿好好编，我看你嘴皮子能翻出什么花来。警徽流我先摆这：明晚验3号周屿，再后面是6号阿凯。今天白天全票给我压在2号身上，别被场上带偏节奏，有对跳的咱原地对轰，先信我，票别散！",
+   "logLines": [
+    "[第1轮] 第1夜，天黑请闭眼。",
+    "[第1轮] 天亮了，昨晚是平安夜。",
+    "[第1轮] 第1天，从 1 号开始发言。",
+    "第1天 发言 1号 苏禾：家人们，1号预言家，直接起跳不藏着！昨晚我验的2号陈实，狼人，第一晚就开张，这波舒服了。2号你待会儿好好编，我看你嘴皮子能翻出什么花来。警徽流我先摆这：明晚验3号周屿，再后面是6号阿凯。今天白天全票给我压在2号身上，别被场上带偏节奏，有对跳的咱原地对轰，先信我，票别散！"
+   ],
+   "audioBytes": 1743362,
+   "wsBin": 11
+  },
+  "logLinesAtDone": 4,
+  "stats": {
+   "elapsedS": 10,
+   "confirms": 0,
+   "speaks": 0,
+   "firstSpeechMs": 9893
+  },
+  "audioBytes": 1743362,
+  "wsFrames": 16
+ },
+ "audio": [
+  {
+   "url": "api/game/6c0bcbc8649b22a0/audio",
+   "status": 200,
+   "bytes": 126720,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/6c0bcbc8649b22a0/audio",
+   "status": 200,
+   "bytes": 134400,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/6c0bcbc8649b22a0/audio",
+   "status": 200,
+   "bytes": 188160,
+   "type": "audio/L16; rate=24000; channels=1"
+  },
+  {
+   "url": "api/game/6c0bcbc8649b22a0/audio",
+   "status": 200,
+   "bytes": 1294082,
+   "type": "audio/L16; rate=24000; channels=1"
+  }
+ ],
+ "ws": [
+  {
+   "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/chat-frames",
+   "bin": 16,
+   "txt": 0,
+   "bytes": 519768
+  }
+ ],
+ "bad": [],
+ "pageErrors": [],
+ "consoleErrors": [],
+ "steps": [],
+ "ok": true
+}

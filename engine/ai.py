@@ -151,6 +151,14 @@ def build_context(ctx) -> str:
         "【局势摘要】\n" + "\n".join("- " + x for x in _summary_lines(ctx)),
         "【公开发言与事件记录】\n" + ("\n".join(shown) if shown else "（暂无）"),
     ]
+    # 赛后 VIP 评选：公开全场身份、夜晚隐藏行动与表现数据（由 Game._vip_ctx 注入）
+    if ctx.get("vip_roles"):
+        parts.append("【赛后公开 · 全场身份】\n" + ctx["vip_roles"]
+                     + (("\n本局结果：" + ctx["vip_winner"]) if ctx.get("vip_winner") else ""))
+    if ctx.get("vip_reveal"):
+        parts.append("【赛后公开 · 夜晚行动】\n" + "\n".join("- " + x for x in ctx["vip_reveal"]))
+    if ctx.get("vip_stats"):
+        parts.append("【赛后公开 · 各玩家本局表现数据】\n" + "\n".join("- " + x for x in ctx["vip_stats"]))
     return "\n\n".join(parts)
 
 
@@ -501,6 +509,35 @@ class LocalAI:
                 target = sorted(pool, key=lambda s: (-mentions.get(s, 0), s))[0]
         words = words or f"我是{role_name}，这一枪带走 {target} 号。"
         return {"target": target, "words": words}
+
+    # ---------- 赛后 VIP 评选 ----------
+    def vote_vip(self, ctx, candidates: list[int]) -> dict:
+        """赛后评选本局 MVP：从除自己以外的玩家里选出「玩得最好」的一位。"""
+        cand_text = "、".join(f"{s}号" for s in candidates) or "无"
+        task = (
+            "本局已经结束，现在进入赛后「本局 VIP」评选：请从除你自己以外的玩家里，"
+            "投票选出你认为这一局玩得最好的一位（综合推理、发言、带队、投票与技能使用，赢的一方不一定每个人都是最佳）。"
+            f"候选：{cand_text}。"
+            '只输出一个 JSON 对象：{"target": 座位号, "reason": "不超过20字的投票理由"}，不要多余文字。'
+        )
+        raw = self._chat(ctx, task, temperature=0.7, max_tokens=180)
+        obj = parse_json(raw or "") or {}
+        target = _seat_or_none(obj.get("target"), candidates)
+        reason = clean_speech(str(obj.get("reason") or ""), 40)
+        if target is None:
+            target = self._fallback_vip(ctx, candidates)
+            reason = reason or "这局发挥最出色。"
+        return {"target": target, "reason": reason}
+
+    def _fallback_vip(self, ctx, candidates: list[int]) -> int | None:
+        pool = [s for s in candidates if s is not None]
+        if not pool:
+            return None
+        side = ctx.get("vip_winner_side")
+        meta = {x["seat"]: x for x in ctx.get("vip_roles_list") or []}
+        winners = [s for s in pool if meta.get(s) and side
+                   and meta[s].get("camp") == side and meta[s].get("alive")]
+        return self.rng.choice(winners or pool)
 
     def _fallback_vote(self, ctx, candidates: list[int]) -> int | None:
         if not candidates:

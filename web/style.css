@@ -723,3 +723,55 @@ img { display: block; }
 .draft-wrap .dock-input { width: 100%; min-height: 40px; max-height: 72px; font-size: 13px; }
 .draft-foot { display: flex; justify-content: flex-end; margin-top: 3px; }
 .dock-wrap { flex-wrap: wrap; align-content: center; }
+
+/* ---------------------------------- 赛后 VIP 评选（结算页） ---------------------------------- */
+.end-vip { margin: 0 0 14px; text-align: left; }
+.end-vip[hidden] { display: none; }
+.vip-card {
+  padding: 14px 16px 13px; border-radius: 16px;
+  background: linear-gradient(150deg, rgba(232, 185, 106, 0.13), rgba(20, 25, 39, 0.72));
+  border: 1px solid rgba(232, 185, 106, 0.38);
+}
+.vip-card.done { border-color: rgba(232, 185, 106, 0.55); box-shadow: 0 0 0 1px rgba(232, 185, 106, 0.18) inset; }
+.vip-title { font-family: var(--serif); font-size: 16px; font-weight: 700; color: var(--gold-soft); letter-spacing: 0.06em; }
+.vip-sub { margin-top: 5px; font-size: 12.5px; line-height: 1.65; color: #cfd6e4; }
+.vip-sub b { color: var(--gold-soft); }
+.vip-cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-top: 11px; }
+.vip-cand {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 8px 6px 7px; border-radius: 12px; text-align: center;
+  background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #dfe5f0; transition: border-color 0.14s, background 0.14s, transform 0.14s;
+}
+.vip-cand:hover { border-color: var(--gold-dim); background: rgba(232, 185, 106, 0.1); transform: translateY(-1px); }
+.vip-cand.picked {
+  border-color: var(--gold); background: rgba(232, 185, 106, 0.2);
+  box-shadow: 0 0 0 1px rgba(232, 185, 106, 0.5), 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+.vip-cand img { width: 46px; height: 46px; border-radius: 10px; object-fit: cover; }
+.vip-cand-name { font-size: 12.5px; font-weight: 700; color: #f0ede4; white-space: nowrap; }
+.vip-cand.picked .vip-cand-name { color: var(--gold-soft); }
+.vip-cand-role { font-size: 10.5px; color: var(--muted); }
+.vip-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 11px; }
+.vip-hint { font-size: 12.5px; color: #c3cbdb; }
+.vip-hint b { color: var(--gold-soft); }
+.vip-loading { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: #dfe5f0; }
+.vip-loading .spinner { flex: 0 0 auto; }
+.vip-winner-line { margin-top: 6px; font-size: 15px; font-weight: 700; color: var(--gold-soft); }
+.vip-bars { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.vip-bar { display: flex; align-items: center; gap: 9px; font-size: 12.5px; color: #d6dcea; }
+.vip-bar-name { flex: 0 0 108px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vip-bar-track { flex: 1; height: 9px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+.vip-bar-track i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #7d8bb0, #9aa8cc); transition: width 0.4s ease; }
+.vip-bar.is-win .vip-bar-name { color: var(--gold-soft); font-weight: 700; }
+.vip-bar.is-win .vip-bar-track i { background: linear-gradient(90deg, #c9963e, #f3d8a8); }
+.vip-bar-num { flex: 0 0 44px; text-align: right; color: var(--muted); }
+.vip-bar.is-win .vip-bar-num { color: var(--gold-soft); font-weight: 700; }
+.vip-voters-title { margin-top: 12px; font-size: 12px; font-weight: 700; color: var(--gold-soft); letter-spacing: 0.04em; }
+.vip-voters { display: flex; flex-direction: column; gap: 4px; margin-top: 5px; max-height: 168px; overflow-y: auto; padding-right: 4px; }
+.vip-voter { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: 12px; line-height: 1.6; color: #cfd6e4; }
+.vip-voter.is-me { color: var(--gold-soft); }
+.vip-voter-from { font-weight: 700; white-space: nowrap; }
+.vip-voter-arrow { color: var(--muted); }
+.vip-voter-to { color: #e9edf5; white-space: nowrap; }
+.vip-voter-why { color: var(--muted); }

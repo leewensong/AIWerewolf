@@ -92,26 +92,46 @@ class TestLLMEngines(unittest.TestCase):
     def test_engine_specs(self):
         specs = llm_mod.engine_specs()
         self.assertEqual([s["id"] for s in specs], ["qwen", "deepseek"])
+        self.assertEqual(llm_mod.DEFAULT_ENGINE, "deepseek")
         ds = llm_mod.get_engine("deepseek")
-        self.assertEqual(ds["reasoning_effort"], "none")
-        self.assertIn("deepseek", ds["model"])
+        self.assertEqual(ds["reasoning_effort"], "max")       # 缺省开 thinking，思考强度最高
+        self.assertEqual(ds["model"], "deepseek-v4.1-flash:1214-cloud")
+        self.assertIn("Max", ds["desc"])
+        self.assertGreaterEqual(ds["timeout"], 100)
         self.assertIsNone(llm_mod.get_engine("nope"))
 
-    def test_deepseek_payload_disables_thinking(self):
+    def test_deepseek_payload_thinking_max(self):
         c = llm_mod.LLMClient.for_engine("deepseek")
         p = c._payload([{"role": "user", "content": "hi"}], 0.8, 100)
-        self.assertEqual(p["reasoning_effort"], "none")
+        self.assertEqual(p["reasoning_effort"], "max")
         self.assertEqual(p["model"], c.model)
-        self.assertTrue(p["model"])
+        self.assertIn("1214", p["model"])
+        # 开 thinking 时要在正文预算上追加思考预算，否则思考吃光 token 正文为空
+        self.assertEqual(p["max_tokens"], 100 + llm_mod.THINKING_EXTRA_TOKENS["max"])
         q = llm_mod.LLMClient.for_engine("qwen")
         self.assertNotIn("reasoning_effort", q._payload([], 0.8, 100))
+        self.assertEqual(q._payload([], 0.8, 100)["max_tokens"], 100)
+
+    def test_deepseek_reasoning_env_override(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"WEREWOLF_DEEPSEEK_REASONING": "none"}):
+            ds = llm_mod.get_engine("deepseek")
+            self.assertEqual(ds["reasoning_effort"], "none")
+        with mock.patch.dict(os.environ, {"WEREWOLF_DEEPSEEK_REASONING": "high"}):
+            ds = llm_mod.get_engine("deepseek")
+            self.assertEqual(ds["reasoning_effort"], "high")
+            p = llm_mod.LLMClient.for_engine("deepseek")._payload([], 0.8, 100)
+            self.assertEqual(p["max_tokens"], 100 + llm_mod.THINKING_EXTRA_TOKENS["high"])
 
     def test_game_binds_engine(self):
         g = Game.new("eng1", "linzhixia", seed=3, engine="deepseek")
         self.assertEqual(g.view()["engine"], "deepseek")
         self.assertEqual(Game.restore(g.snapshot()).view()["engine"], "deepseek")
         g2 = Game.new("eng2", "linzhixia", seed=3)
-        self.assertEqual(g2.view()["engine"], "qwen")
+        self.assertEqual(g2.view()["engine"], "deepseek")     # 缺省引擎 = DeepSeek 1214
+        g3 = Game.new("eng3", "linzhixia", seed=3, engine="qwen")
+        self.assertEqual(g3.view()["engine"], "qwen")
 
 
 if __name__ == "__main__":
