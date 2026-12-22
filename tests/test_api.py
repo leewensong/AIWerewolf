@@ -632,15 +632,128 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(r.status, 503)
         self.assertIn("语音识别", (await r.json())["error"])
         html = await (await self.client.get("/")).text()
-        for needle in ('id="llm-row"', 'id="think-row"', 'id="draft-input"', 'id="draft-wrap"', 'id="end-vip"'):
+        for needle in ('id="llm-row"', 'id="think-row"', 'id="draft-input"', 'id="draft-wrap"', 'id="end-vip"',
+                       'id="btn-explode"'):
             self.assertIn(needle, html)
         js = await (await self.client.get("/static/app.js")).text()
         for needle in ("api/asr", "btn-mic", "speakDraft", "draft-input", "renderLlmRow", "eventBusyLabel",
-                       "vip-vote", "renderVip", "submitVipVote", "renderThinkRow", "selectedThinking"):
+                       "vip-vote", "renderVip", "submitVipVote", "renderThinkRow", "selectedThinking",
+                       "explodeNow", "can_explode", "playEpoch", "handleExplode", "api/game/${sid}/explode"):
             self.assertIn(needle, js)
         css = await (await self.client.get("/static/style.css")).text()
         self.assertIn(".end-vip", css)
         self.assertIn(".think-pill", css)
+        self.assertIn(".icon-btn.danger", css)
+
+    async def test_10_explode_api(self):
+        """狼人自爆 API：存活狼人白天发言阶段 POST /explode → 出局、终止当天发言与投票、进入黑夜。"""
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia"})
+        data = await r.json()
+        sid = data["sid"]
+        store = self.client.app["store"]
+        game = store.games[sid]
+        # 把身份固定成标准 9 人局，并保证人类座位是狼人
+        std = ["wolf", "wolf", "wolf", "seer", "witch", "hunter", "villager", "villager", "villager"]
+        players = game.s["players"]
+        for i, p in enumerate(players):
+            p["role"] = std[i]
+        hs = game.s["human_seat"]
+        if players[hs - 1]["role"] != "wolf":
+            w = next(p for p in players if p["role"] == "wolf")
+            w["role"], players[hs - 1]["role"] = players[hs - 1]["role"], "wolf"
+
+        # 用真实 API 推进到白天发言阶段（人类存活狼人 → can_explode=True）
+        cur = data
+        steps = 0
+        while not (cur["state"]["stage"] == "day_speech" and cur["state"].get("can_explode")):
+            steps += 1
+            self.assertLess(steps, 200)
+            st = cur["state"]
+            need = cur["need"]
+            if need is None:
+                r = await self.client.post(f"/api/game/{sid}/advance", json={})
+            else:
+                r = await self.client.post(f"/api/game/{sid}/action",
+                                           json={"version": st["version"], **make_action(need, steps)})
+            self.assertEqual(r.status, 200, f"step {steps}: {await r.text()}")
+            cur = await r.json()
+        before = cur["state"]
+        self.assertEqual(before["human"]["role"], "wolf")
+        self.assertTrue(before["human"]["alive"])
+        self.assertTrue(before["can_explode"])
+
+        # 自爆：200 → 事件含 explode，进入下一夜、无当天投票
+        r = await self.client.post(f"/api/game/{sid}/explode", json={})
+        self.assertEqual(r.status, 200, await r.text())
+        ex = await r.json()
+        self.assertEqual(ex["sid"], sid)
+        self.assertFalse(ex["busy"])
+        types = [e["type"] for e in ex["events"]]
+        self.assertIn("explode", types)
+        self.assertNotIn("vote", types)
+        ev = [e for e in ex["events"] if e["type"] == "explode"][0]
+        self.assertEqual(ev["seat"], hs)
+        self.assertEqual(ev["role"], "wolf")
+        self.assertTrue(ev["human"])
+        st = ex["state"]
+        self.assertEqual(st["round"], before["round"] + 1)
+        self.assertEqual(st["phase"], "night")
+        self.assertIn(st["stage"], ("night_start", "night_wolf"))
+        self.assertFalse(st["human"]["alive"])
+        self.assertFalse(st["can_explode"])
+        self.assertIsNone(ex["need"])
+        self.assertTrue(ex["more"])
+        seat = [s for s in st["seats"] if s["seat"] == hs][0]
+        self.assertEqual(seat["role"], "wolf")            # 自爆者身份公开
+        self.assertEqual(seat["death"]["phase"], "day")
+        day = game.s["days"][0]
+        self.assertEqual(day["explode"]["seat"], hs)
+        self.assertIsNone(day["vote"])
+        # /state?since=0 增量补发里能看到 explode 事件
+        r = await self.client.get(f"/api/game/{sid}/state?since=0")
+        evs = (await r.json())["events"]
+        self.assertTrue(any(e["type"] == "explode" and e["seat"] == hs for e in evs))
+
+        # 人类已出局：后面全是 AI 推演，用 /advance 打到结束；复盘含自爆
+        cur = ex
+        steps = 0
+        while not cur["state"]["finished"]:
+            steps += 1
+            self.assertLess(steps, 300)
+            r = await self.client.post(f"/api/game/{sid}/advance", json={})
+            self.assertEqual(r.status, 200)
+            cur = await r.json()
+        final = cur["state"]
+        self.assertTrue(final["finished"])
+        self.assertIn("自爆", final["review"]["text"])
+        day_items = [it for rr in final["review"]["rounds"] for b in rr["blocks"]
+                     if b["kind"] == "day" for it in b["items"]]
+        self.assertTrue(any("自爆" in it["text"] and it["icon"] == "💥" for it in day_items))
+        # 对局已结束再自爆 → 409 conflict
+        r = await self.client.post(f"/api/game/{sid}/explode", json={})
+        self.assertEqual(r.status, 409)
+        self.assertEqual((await r.json())["code"], "conflict")
+
+        # 新局错误路径：非狼人 → 400；狼人但夜晚阶段 → 409（带最新 state）
+        r2 = await self.client.post("/api/game/new", json={"avatar": "linzhixia"})
+        d2 = await r2.json()
+        sid2 = d2["sid"]
+        g2 = store.games[sid2]
+        hs2 = g2.s["human_seat"]
+        g2.player(hs2)["role"] = "villager"
+        r = await self.client.post(f"/api/game/{sid2}/explode", json={})
+        self.assertEqual(r.status, 400)
+        self.assertIn("狼人", (await r.json())["error"])
+        g2.player(hs2)["role"] = "wolf"
+        r = await self.client.post(f"/api/game/{sid2}/explode", json={})
+        self.assertEqual(r.status, 409)
+        body = await r.json()
+        self.assertEqual(body["code"], "conflict")
+        self.assertIn("白天", body["error"])
+        self.assertIn("state", body)
+        # 未知对局 → 404
+        r = await self.client.post("/api/game/0000000000000000/explode", json={})
+        self.assertEqual(r.status, 404)
 
 
 if __name__ == "__main__":

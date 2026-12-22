@@ -16,7 +16,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from . import rules
-from .ai import LocalAI, clean_speech, summarize
+from .ai import LocalAI, clean_speech, is_explode_text, summarize
 from .llm import DEFAULT_ENGINE
 from .roster import BY_ID, select_ai_lineup
 from .rules import MAX_SPEECH_CHARS, ROLES
@@ -771,6 +771,9 @@ class Game:
             return  # 切片预算用尽：下一片再请下一位发言
         text = self.ai.speak(self.ai_ctx(seat), kind="speech")
         self._spend_llm()
+        if rules.is_wolf(p["role"]) and is_explode_text(text):
+            self._do_explode(seat)  # AI 狼自爆：立即出局，当天剩余发言与投票终止，直接进入黑夜
+            return
         self.speech_emit(p, text, kind="speech")
         ds["cursor"] += 1
 
@@ -915,6 +918,9 @@ class Game:
             return  # 切片预算用尽：下一片再请 TA 做 PK 发言
         text = self.ai.speak(self.ai_ctx(seat), kind="pk")
         self._spend_llm()
+        if rules.is_wolf(p["role"]) and is_explode_text(text):
+            self._do_explode(seat)  # AI 狼在 PK 发言时自爆：同样终止 PK 与投票，直接进入黑夜
+            return
         self.speech_emit(p, text, kind="pk")
         pk["cursor"] += 1
 
@@ -1008,6 +1014,61 @@ class Game:
             return
         self._enter_last_words([seat], "next_night")
 
+    # ------------------------------------------------------------------ 狼人自爆
+    def can_human_explode(self) -> bool:
+        """人类玩家此刻能否自爆：存活狼人 + 白天发言阶段（自己回合 / 别人发言 / PK 发言都可以）。"""
+        h = self.human()
+        return bool(
+            rules.EXPLODE_ENABLED and not self.s["finished"]
+            and h["alive"] and rules.is_wolf(h["role"])
+            and self.s["phase"] == "day" and self.s["stage"] in ("day_speech", "pk_speech")
+        )
+
+    def explode(self, budget: int | None = None) -> dict:
+        """人类狼人自爆：亮明身份立即出局，当天剩余发言与投票终止，直接进入黑夜。
+
+        不要求轮到人类发言——哪怕 AI 正在发言（阶段仍是 day_speech / pk_speech）也可以打断。
+        """
+        s = self.s
+        if s["finished"]:
+            raise ConflictError("本局已结束")
+        if not rules.EXPLODE_ENABLED:
+            raise ConflictError("本局未开启狼人自爆")
+        h = self.human()
+        if not h["alive"]:
+            raise ConflictError("你已经出局了，不能自爆")
+        if not rules.is_wolf(h["role"]):
+            raise GameError("只有狼人才能自爆")
+        if s["phase"] != "day" or s["stage"] not in ("day_speech", "pk_speech"):
+            raise ConflictError("只能在白天发言阶段自爆")
+        self._do_explode(h["seat"])
+        return self.advance(budget)
+
+    def _do_explode(self, seat: int) -> dict | None:
+        """自爆结算（人类 / AI 狼共用）：亮身份出局（无遗言、不能开枪）→ 当天结束 → 判胜负 / 进黑夜。"""
+        s = self.s
+        p = self.player(seat)
+        rname = ROLES[p["role"]]["name"]
+        p["alive"] = False
+        p["death"] = {"round": s["round"], "phase": "day", "causes": ["explode"]}
+        ds = s.get("day_state")
+        if ds is not None:
+            ds["exploded"] = seat
+            ds["explode_role"] = p["role"]
+            ds["explode_name"] = p["name"]
+        s["need"] = None
+        self.emit("death", seat=seat)
+        self.emit("explode", seat=seat, name=p["name"], char=p["char"], role=p["role"],
+                  role_name=rname, human=bool(p["human"]))
+        self.narrator(
+            f"{seat}号 {p['name']} 自爆，亮明身份【{rname}】！当天剩余发言与投票立即终止，直接进入黑夜。")
+        win = self._winner()
+        if win:
+            self._finish(win)
+            return win
+        self._enter_next_night()
+        return None
+
     def _finalize_day(self):
         ds = self.s.get("day_state")
         if not ds:
@@ -1022,6 +1083,8 @@ class Game:
             "pk_candidates": (ds.get("pk") or {}).get("candidates") if ds.get("pk") else None,
             "banished": ds.get("banished"),
             "banished_role": (self.player(ds["banished"])["role"] if ds.get("banished") else None),
+            "explode": ({"seat": ds["exploded"], "role": ds.get("explode_role"),
+                         "name": ds.get("explode_name")} if ds.get("exploded") else None),
             "idiot_reveal": ds.get("idiot_reveal"),
             "hunter_shots": [h for h in self.s.get("hunter_shots", [])
                              if h["round"] == r and h.get("phase") == "day"],
@@ -1286,6 +1349,11 @@ class Game:
             d = days.get(r)
             if d:
                 items = []
+                ex = d.get("explode")
+                if ex:
+                    items.append({"icon": "💥",
+                                  "text": f"{self._nm(ex['seat'])}（{ROLES[ex['role']]['name']}）自爆：亮明身份立即出局，当天剩余发言与投票终止，直接进入黑夜",
+                                  "tone": "wolf"})
                 v = d.get("vote") or {}
                 if v:
                     items.append({"icon": "🗳", "text": f"投票：{self._vote_text(v.get('votes'))}", "tone": "vote"})
@@ -1540,6 +1608,7 @@ class Game:
         board = self._board()
         seats = []
         for p in s["players"]:
+            exploded = bool(p.get("death") and "explode" in (p["death"].get("causes") or []))
             item = {
                 "seat": p["seat"], "char": p["char"], "name": p["name"],
                 "alive": p["alive"], "human": p["human"],
@@ -1547,7 +1616,7 @@ class Game:
                 "death": None if p["alive"] else {
                     "round": p["death"]["round"], "phase": p["death"]["phase"]},
             }
-            if s["finished"] or p["human"] or s["idiot"]["revealed"] == p["seat"]:
+            if s["finished"] or p["human"] or s["idiot"]["revealed"] == p["seat"] or exploded:
                 item["role"] = p["role"]
                 item["role_name"] = ROLES[p["role"]]["name"]
                 item["role_camp"] = ROLES[p["role"]]["camp"]
@@ -1593,6 +1662,7 @@ class Game:
             "seats": seats, "human": human_info,
             "alive_seats": [p["seat"] for p in alive],
             "talk_order": (s["day_state"] or {}).get("order") if s["stage"] == "day_speech" else None,
+            "can_explode": self.can_human_explode(),
             "log": list(s["log"]),
             "finished": s["finished"], "winner": s["winner"],
             "review": s.get("review") if s["finished"] else None,

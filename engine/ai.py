@@ -169,6 +169,18 @@ def build_context(ctx) -> str:
     return "\n\n".join(parts)
 
 
+EXPLODE_MARK = "自爆"
+_EXPLODE_FORMS = ("自爆", "我自爆", "狼人自爆", "自爆了", "我选择自爆", "选择自爆")
+
+
+def is_explode_text(text) -> bool:
+    """AI 狼人这次发言是否「只说了自爆」——整句去掉标点空白后仅含自爆一词才算，避免误判普通发言。"""
+    if not isinstance(text, str):
+        return False
+    t = re.sub(r"[\s*\"'“”‘’「」『』【】\[\]()（）!！。.，,:：;；~～\-—]+", "", text)
+    return t in _EXPLODE_FORMS
+
+
 def clean_speech(text: str, max_chars: int = MAX_SPEECH_CHARS) -> str:
     """去掉模型常见的格式噪声：代码块、前缀、引号、动作描写、换行。"""
     if not isinstance(text, str):
@@ -287,12 +299,27 @@ class LocalAI:
         )
         # 女巫解药用完后看不到之后的刀口：硬性约束口吻，避免模型把推断说成亲历（“昨晚狼又刀了X号”）
         me = ctx.get("me") or {}
-        extra = ""
-        if me.get("role") == "witch" and not ((ctx.get("witch") or {}).get("antidote")):
-            extra = ("【硬性约束】你的解药已经用完，之后的夜晚你看不到狼人刀口。"
-                     "提到之后夜晚的刀口只能用推断口吻（“从死讯看…”“我猜…”），"
-                     "绝不能声称“昨晚狼刀了X号”“我看到刀口是X”。")
-        raw = self._chat(ctx, task, system_extra=extra)
+        role = me.get("role")
+        extras = []
+        if role == "witch" and not ((ctx.get("witch") or {}).get("antidote")):
+            extras.append(
+                "【硬性约束】你的解药已经用完，之后的夜晚你看不到狼人刀口。"
+                "提到之后夜晚的刀口只能用推断口吻（“从死讯看…”“我猜…”），"
+                "绝不能声称“昨晚狼刀了X号”“我看到刀口是X”。"
+            )
+        # 狼人自爆选项：只在自己白天发言（发言 / PK 发言）时可选；整段只输出「自爆」即触发，其余情况正常发言
+        can_explode = bool(rules.EXPLODE_ENABLED and rules.is_wolf(role) and kind in ("speech", "pk"))
+        if can_explode:
+            extras.append(
+                "【自爆选项】你是狼人，白天发言阶段可以自爆：亮明身份立即出局，当天剩余发言与投票全部终止，直接进入黑夜。"
+                "只有当你判断此刻自爆对狼队明显有利（例如你已经被预言家查杀、身份暴露、马上要被归票放逐，"
+                "或必须立刻打断好人发言与投票节奏）时，才把这次发言改成自爆——"
+                "此时你的整段输出只能是「自爆」两个字，什么都不要多写；否则正常发言，不要提自爆。"
+                "绝大多数情况下不要自爆。"
+            )
+        raw = self._chat(ctx, task, system_extra="\n".join(extras))
+        if can_explode and is_explode_text(raw or ""):
+            return EXPLODE_MARK
         text = clean_speech(raw or "")
         if len(text) < 8:
             text = self._fallback_speech(ctx, kind)

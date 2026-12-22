@@ -76,6 +76,9 @@ img { display: block; }
   transition: color 0.15s, border-color 0.15s;
 }
 .icon-btn:hover { color: var(--gold-soft); border-color: var(--gold-dim); }
+.icon-btn.danger { color: #ffb3a6; border-color: rgba(217, 97, 79, 0.55); background: rgba(60, 20, 16, 0.7); }
+.icon-btn.danger:hover { color: #ffe0d8; border-color: #ff8a75; background: rgba(120, 34, 26, 0.75); }
+.icon-btn.danger:disabled { opacity: 0.5; cursor: default; }
 .eyebrow {
   margin: 0 0 6px;
   font-size: 11.5px;
@@ -394,6 +397,8 @@ img { display: block; }
 .stage-bubble.narrator p { color: var(--gold-soft); }
 .stage-bubble.whisper { border-color: rgba(217, 97, 79, 0.5); background: rgba(34, 14, 12, 0.88); }
 .stage-bubble.whisper p { color: #ffc4b9; }
+.stage-bubble.explode { border-color: rgba(255, 138, 117, 0.75); background: rgba(58, 16, 12, 0.9); }
+.stage-bubble.explode p { color: #ffd2c8; font-weight: 600; }
 
 /* ---------------------------------- 我的身份卡 ---------------------------------- */
 .me-card {
@@ -521,6 +526,7 @@ img { display: block; }
 .log-line.l-narrator { color: #aeb5c6; font-size: 12px; padding: 4px 8px; border-left: 2px solid var(--gold-dim); background: rgba(232, 185, 106, 0.05); border-radius: 0 8px 8px 0; }
 .log-line.l-vote { color: #b8d8ff; font-size: 12px; }
 .log-line.l-whisper { color: #ffb9ad; background: rgba(217, 97, 79, 0.08); padding: 5px 8px; border-radius: 8px; }
+.log-line.l-explode { color: #ffbfae; font-weight: 600; background: rgba(217, 97, 79, 0.14); padding: 5px 8px; border-radius: 8px; }
 .log-line.l-system { color: var(--muted); font-size: 12px; font-style: italic; }
 .log-empty { color: var(--muted); font-size: 12.5px; padding: 10px 2px; }
 

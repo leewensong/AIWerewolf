@@ -42,6 +42,8 @@ let dockWaitTimer = 0;        // dock 等待秒表
 let lastEvId = 0;             // 已消费事件的最大 id（去重 + /state?since= 增量补齐）
 let moreSlice = false;        // 后端还有后续剧情没生成
 let pumping = false;          // 正在循环拉取 /advance
+let exploding = false;        // 正在自爆（打断式操作：期间不抢跑推进，不处理播报队列）
+let playEpoch = 0;            // 播放代际：自爆打断 / 换局时 +1，在途 /advance 的返回按代际作废
 
 // 当前人类操作 UI 状态
 let ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
@@ -673,6 +675,8 @@ function resetGameView() {
   lastEvId = 0;
   moreSlice = false;
   pumping = false;
+  exploding = false;
+  playEpoch += 1;
   stopPolling();
   clearDockWait();
   const endVip = $('#end-vip');
@@ -831,12 +835,16 @@ function applyResponse(res) {
 // 切片推进泵：循环 POST /advance，每次只取一片（≤1 批 LLM），事件到手就入队播放。
 // 同一时刻只允许一个泵在跑（pumping）；不阻塞播放队列（边生成边播）。
 async function pumpAdvance() {
-  if (pumping || !sid || !state) return;
+  if (pumping || exploding || !sid || !state) return;
   if (state.finished || need || !moreSlice) return;
+  const myEpoch = playEpoch;
+  const mySid = sid;
   pumping = true;
   try {
-    while (moreSlice && !need && state && !state.finished && sid) {
+    while (moreSlice && !need && state && !state.finished && sid === mySid && playEpoch === myEpoch) {
       const r = await api('POST', `api/game/${sid}/advance`, {});
+      // 已被自爆打断 / 换局：这一片（属于被终止的白天）的返回直接作废，不再播放
+      if (sid !== mySid || playEpoch !== myEpoch) break;
       if (!r.ok || !r.data || r.data.error) {
         // 网络抖动 / 代理超时：后端可能仍在推演，交给轮询恢复（期间新事件可用 ?since 补发）
         toast((r.data && r.data.error) || '推进失败，正在重试…', true);
@@ -856,6 +864,10 @@ async function pumpAdvance() {
     }
   } finally {
     pumping = false;
+    // 自爆打断：在途切片作废后若当前局势仍需推进（例如自爆响应先到、旧切片返回后到），在这里补泵一次
+    if (sid === mySid && playEpoch !== myEpoch && !exploding && state && !state.finished && !need && moreSlice) {
+      pumpAdvance();
+    }
   }
 }
 
@@ -936,6 +948,7 @@ async function processQueue() {
 
 async function afterQueueDrain() {
   if (!state) return;
+  if (exploding) return;      // 自爆打断中：由 explodeNow 的响应接手推进
   renderHud();
   renderMeCard();
   syncSeatsFromState();
@@ -1028,6 +1041,7 @@ async function handleEvent(ev) {
     case 'vote': return handleVote(ev);
     case 'hunter_shot': return;
     case 'idiot_reveal': return handleIdiotReveal(ev);
+    case 'explode': return handleExplode(ev);
     case 'private': return handlePrivate(ev);
     case 'game_over': return;
     default: return;
@@ -1085,6 +1099,23 @@ async function handleIdiotReveal(ev) {
   await waitSkip(420);
 }
 
+// 狼人自爆：亮明身份立即出局 → 当天剩余发言与投票终止 → 直接进入黑夜
+async function handleExplode(ev) {
+  clearSpeaking();
+  $('#narrator-banner').hidden = true;
+  if (state) {
+    const p = state.seats.find((x) => x.seat === ev.seat);
+    if (p) { p.role = ev.role; p.role_name = ev.role_name; p.role_camp = 'wolf'; p.alive = false; }
+  }
+  const el = seatEl(ev.seat);
+  if (el) el.classList.add('is-dead', 'is-revealed');
+  syncSeatsFromState();
+  setStageMeta(`${ev.seat}号`, ev.name + (ev.human ? '（你）' : ''), '💥 自爆');
+  setBubble(`💥 ${ev.seat}号 ${ev.name} 自爆——亮明身份【${ev.role_name}】！当天剩余发言与投票全部终止，直接进入黑夜。`, 'explode');
+  appendLog(`第${ev.round}天 ${ev.seat}号 ${ev.name} 自爆（身份：${ev.role_name}）→ 当天剩余发言与投票终止，直接进入黑夜`, 'l-explode');
+  await waitSkip(1600);
+}
+
 async function handleVote(ev) {
   voteChips = new Map();
   for (const v of ev.votes || []) voteChips.set(v.from, v.to);
@@ -1114,6 +1145,7 @@ function appendLog(text, cls = '') {
 
 function classifyLogLine(line) {
   if (line.startsWith('[')) return 'l-narrator';
+  if (line.includes('自爆')) return 'l-explode';
   if (line.includes('投票')) return 'l-vote';
   return '';
 }
@@ -1204,6 +1236,9 @@ function renderHud() {
   }
   const rv = $('#btn-review');
   if (rv) rv.hidden = !state.finished;
+  // 狼人自爆按钮：仅存活狼人 + 白天发言阶段（含 AI 发言时）显示
+  const eb = $('#btn-explode');
+  if (eb) eb.hidden = !state.can_explode;
   syncPresence();
 }
 
@@ -1529,6 +1564,9 @@ function renderSpeakNeed(n) {
     pk: '用简短有力的话争取其他玩家改票。',
     last_words: '你已出局，可以公布身份、留下判断或关键信息。',
   };
+  const explodeHint = (state && state.can_explode && n.kind !== 'last_words')
+    ? '；你是狼人：白天发言阶段可随时点右上角「💥 自爆」——亮明身份出局，当天剩余发言与投票立即终止，直接进入黑夜'
+    : '';
   $('#dock').innerHTML = `<div class="dock-need">
     <div class="need-head">
       <span class="need-title">${escapeHtml(n.prompt || '轮到你发言')}</span>
@@ -1543,7 +1581,7 @@ function renderSpeakNeed(n) {
       </div>
     </div>
     <div class="dock-actions">
-      <span class="dock-hint" id="speak-hint">可手动输入或点「🎤 语音输入」说话；发送后，你的角色会用你选择的形象与音色把这段话<b>说出来</b></span>
+      <span class="dock-hint" id="speak-hint">可手动输入或点「🎤 语音输入」说话；发送后，你的角色会用你选择的形象与音色把这段话<b>说出来</b>${explodeHint}</span>
       <span class="counter" id="speak-counter">0 / ${max}</span>
     </div>
   </div>`;
@@ -1808,6 +1846,56 @@ async function submitAction(payload) {
   }
 }
 
+// ------------------------------ 狼人自爆 ------------------------------
+// 规则：存活狼人白天发言阶段（含 AI 正在发言 / PK 发言）随时可自爆——亮明身份立即出局，
+// 当天剩余发言与投票全部终止，直接进入黑夜（最后一狼自爆 → 好人直接获胜）。
+// 前端要点（“阻止听发言”）：点击即打断当前语音播报、清空未播事件队列，并用 playEpoch
+// 把在途 /advance 切片（属于被终止的白天）的返回作废，随后由 /explode 的响应接手进夜。
+async function explodeNow() {
+  if (!sid || !state || !state.can_explode || exploding || submitting) return;
+  const ok = window.confirm('确认自爆？\n\n你将亮明【狼人】身份立即出局，当天剩余发言与投票全部终止，直接进入黑夜。');
+  if (!ok) return;
+  exploding = true;
+  submitting = true;
+  cancelRecording();
+  playEpoch += 1;             // 作废在途切片返回
+  queue = [];                 // 清空尚未播放的事件（剩下的发言不再听）
+  afterQueue = null;
+  moreSlice = false;
+  serverBusy = false;
+  stopPolling();
+  skipCurrent();              // 立刻中止正在播放的语音 / 等待
+  clearSeatHighlights();
+  ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
+  setDockBusy('💥 正在自爆…', false, true);
+  const eb = $('#btn-explode');
+  if (eb) eb.disabled = true;
+  try {
+    const res = await api('POST', `api/game/${sid}/explode`, {});
+    exploding = false;
+    submitting = false;
+    if (eb) eb.disabled = false;
+    if (!res.ok || res.data.error) {
+      toast(res.data.error || '自爆失败', true);
+      let d = res.data && res.data.state ? res.data : null;
+      if (!d) {
+        const s = await api('GET', `api/game/${sid}/state?since=${lastEvId}`);
+        if (s.ok && s.data && s.data.state && !s.data.error) d = { ...s.data, more: true };
+      }
+      if (d) applyResponse(d);
+      else if (need) renderNeed(need);
+      else afterQueueDrain();
+      return;
+    }
+    applyResponse(res.data);
+  } catch (e) {
+    exploding = false;
+    submitting = false;
+    if (eb) eb.disabled = false;
+    toast('自爆失败，请重试', true);
+  }
+}
+
 // ------------------------------ 结算 ------------------------------
 function renderReview(review) {
   const el = $('#end-review');
@@ -2031,6 +2119,8 @@ async function init() {
     if (!soundOn && activePlayback) activePlayback.abort();
   });
   $('#btn-leave').addEventListener('click', backToLobby);
+  const explodeBtn = $('#btn-explode');
+  if (explodeBtn) explodeBtn.addEventListener('click', explodeNow);
   $('#btn-again').addEventListener('click', backToLobby);
   $('#btn-view-table').addEventListener('click', () => { $('#overlay-end').hidden = true; });
   $('#btn-review').addEventListener('click', () => showEndOverlay('review'));
