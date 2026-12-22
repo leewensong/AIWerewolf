@@ -158,8 +158,9 @@ def public_character(c: dict) -> dict:
         "tagline": c["tagline"],
         "persona": c["persona"],
         "style": c["style"],
-        "portrait": f"/assets/portraits/{c['id']}.png",
-        "thumb": f"/assets/thumbs/{c['id']}.jpg",
+        # 相对路径：页面挂在公用 web 服务的 /webharness_jubensha/werewolf/ 子路径下
+        "portrait": f"assets/portraits/{c['id']}.png",
+        "thumb": f"assets/thumbs/{c['id']}.jpg",
     }
 
 

@@ -12,6 +12,20 @@ AI 玩家各有独立人设、说话风格与 TTS 音色，发言时由 **RealFa
 
 ## 快速开始
 
+### 接入剧本杀大厅（Mac Studio 当前部署方式 · 同源相对路径 · 不新开端口）
+
+AI 狼人杀已挂在公用 web 服务（`../WebXRJubensha/webharness_jubensha/start_preview.py`，8082 端口）的同源子路径下：
+
+- 入口：剧场大厅 `http://<host>:8082/webharness_jubensha/index.html` 的「🐺 AI 狼人杀」导航按钮 / 首屏横幅，`href="werewolf/"`（相对路径）
+- 直链：`http://<host>:8082/webharness_jubensha/werewolf/`
+- 后端**不监听 TCP 端口**，只监听 Unix socket `../WebXRJubensha/_run/werewolf.sock`（`--unix-socket`）。公用服务收到 `/webharness_jubensha/werewolf/*` 请求时按需自动拉起
+  `RealFaceXG/.venv/bin/python server.py --unix-socket <sock> --prewarm`，并同源反代全部 HTTP 接口（含 `/audio` 的 PCM 流式响应）与 `/chat-frames` WebSocket（口型帧），沿用大厅同一套登录 Cookie。
+- 前端全部是相对路径（`static/`、`assets/`、`api/`、`../rf/frames.js`、CSS 里 `url('../assets/table-bg.jpg')`），页面挂在任意子路径下都能直接跑。
+- 一般无需手动启动后端；需要单独重启时：
+  `../RealFaceXG/.venv/bin/python server.py --unix-socket /Users/fxg/Documents/Newproj/2026/WebXRJubensha/_run/werewolf.sock --prewarm`
+
+### 独立运行（开发 / 调试用）
+
 前置（均为本机常驻服务，Mac Studio 上已部署）：
 
 | 依赖 | 地址 | 说明 |
@@ -48,11 +62,15 @@ python server.py --port 8098 --stub --no-face --no-tts
 # 只关掉某一项
 python server.py --port 8090 --no-face
 python server.py --port 8090 --no-tts
+
+# 只监听 Unix socket，不占 TCP 端口（公用 web 服务反代模式）
+python server.py --unix-socket ../WebXRJubensha/_run/werewolf.sock --prewarm
 ```
 
 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `WEREWOLF_HOST` / `WEREWOLF_PORT` | `127.0.0.1` / `8090` | 监听地址 |
+| `WEREWOLF_HOST` / `WEREWOLF_PORT` | `127.0.0.1` / `8090` | TCP 监听地址（独立运行模式） |
+| `WEREWOLF_SOCKET` | 空 | 设为路径等价 `--unix-socket`，只监听 Unix socket（公用服务反代模式） |
 | `WEREWOLF_AI` | `llm` | 设为 `stub` 等价 `--stub`（不调用 LLM，用启发式） |
 | `WEREWOLF_FACE` | `1` | 设为 `0` 等价 `--no-face` |
 | `WEREWOLF_TTS` | `1` | 设为 `0` 等价 `--no-tts` |

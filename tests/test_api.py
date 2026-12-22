@@ -70,17 +70,31 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(r.status, 200)
         html = await r.text()
         self.assertIn("AI 狼人杀", html)
-        self.assertIn("/static/app.js", html)
+        # 页面必须使用相对路径引用静态资源，才能挂在公用 web 服务的子路径（/webharness_jubensha/werewolf/）下
+        self.assertIn('href="static/style.css"', html)
+        self.assertIn('src="static/app.js"', html)
+        self.assertNotIn('"/static/', html)
+        self.assertNotIn("'/static/", html)
         self.assertIn('id="stage-face"', html)
 
-        for path, needle in [
-            ("/static/style.css", ".char-grid"),
-            ("/static/app.js", "portrait"),
-            ("/rf/frames.js", "portrait"),
-        ]:
-            r = await self.client.get(path)
-            self.assertEqual(r.status, 200, path)
-            self.assertIn(needle, await r.text())
+        r = await self.client.get("/static/app.js")
+        self.assertEqual(r.status, 200)
+        js = await r.text()
+        for needle in ("../rf/frames.js", "api/game/new", "api/health", "assets/thumbs/", "assets/portraits/"):
+            self.assertIn(needle, js)
+        for bad in ("'/api/", "`/api/", '"/api/', "`/assets/", '"/assets/', "'/rf/"):
+            self.assertNotIn(bad, js.replace("fetch('api/health'", ""), f"app.js 仍含绝对路径 {bad}")
+
+        r = await self.client.get("/static/style.css")
+        self.assertEqual(r.status, 200)
+        css = await r.text()
+        self.assertIn(".char-grid", css)
+        self.assertNotIn("url('/assets/", css)
+        self.assertIn("url('../assets/table-bg.jpg')", css)
+
+        r = await self.client.get("/rf/frames.js")
+        self.assertEqual(r.status, 200)
+        self.assertIn("portrait", await r.text())
 
         r = await self.client.get("/assets/table-bg.jpg")
         self.assertEqual(r.status, 200)
@@ -109,6 +123,9 @@ class ApiTestCase(AioHTTPTestCase):
         for key in ("id", "name", "age", "gender", "job", "tagline", "persona", "style", "portrait", "thumb"):
             self.assertIn(key, c)
             self.assertTrue(c[key] not in (None, ""), key)
+        # 角色素材地址也必须是相对路径（随页面挂在任意子路径下都能取到）
+        self.assertTrue(c["portrait"].startswith("assets/portraits/"), c["portrait"])
+        self.assertTrue(c["thumb"].startswith("assets/thumbs/"), c["thumb"])
         roles = {s["role"]: s for s in meta["board"]["seats"]}
         self.assertEqual(set(roles), {"wolf", "seer", "witch", "hunter", "villager"})
         self.assertEqual(sum(s["count"] for s in roles.values()), 9)

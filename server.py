@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import secrets
+import socket
 import sys
 import time
 from pathlib import Path
@@ -448,6 +449,8 @@ def main():
     parser = argparse.ArgumentParser(description="AI 狼人杀服务")
     parser.add_argument("--host", default=os.environ.get("WEREWOLF_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("WEREWOLF_PORT", "8090")))
+    parser.add_argument("--unix-socket", default=os.environ.get("WEREWOLF_SOCKET", ""),
+                        help="改用 Unix 域套接字监听（不占 TCP 端口，由同源 Web 服务反向代理）")
     parser.add_argument("--stub", action="store_true", help="不调用 LLM，使用启发式 AI（测试用）")
     parser.add_argument("--no-face", action="store_true", help="不启动 RealFaceXG worker")
     parser.add_argument("--no-tts", action="store_true", help="关闭 TTS 接口")
@@ -461,6 +464,25 @@ def main():
     face_enabled = not args.no_face and os.environ.get("WEREWOLF_FACE", "1") != "0"
     app = build_app(llm_client, tts_enabled=tts_enabled, face_enabled=face_enabled,
                     prewarm=args.prewarm, tts_url=os.environ.get("WEREWOLF_TTS_URL"))
+    if args.unix_socket:
+        sock_path = Path(args.unix_socket)
+        sock_path.parent.mkdir(parents=True, exist_ok=True)
+        if sock_path.exists():
+            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                probe.settimeout(0.5)
+                probe.connect(str(sock_path))
+                probe.close()
+                print(f"AI 狼人杀已在运行：{sock_path}", flush=True)
+                return
+            except OSError:
+                probe.close()
+                sock_path.unlink(missing_ok=True)
+        print(f"AI 狼人杀服务（Unix socket）：{sock_path}  (ai={'stub' if stub else llm_client.model}, "
+              f"tts={'on' if tts_enabled else 'off'}, face={'on' if face_enabled else 'off'})", flush=True)
+        # Unix socket 上不能设置 SO_KEEPALIVE（aiohttp 默认会设，每次连接报 Errno 22），关掉
+        web.run_app(app, path=str(sock_path), print=None, handle_signals=True, tcp_keepalive=False)
+        return
     print(f"AI 狼人杀服务： http://{args.host}:{args.port}  (ai={'stub' if stub else llm_client.model}, "
           f"tts={'on' if tts_enabled else 'off'}, face={'on' if face_enabled else 'off'})", flush=True)
     web.run_app(app, host=args.host, port=args.port, print=None, handle_signals=True)

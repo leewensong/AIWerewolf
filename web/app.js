@@ -2,7 +2,7 @@
 // AI 狼人杀 · 前端主逻辑（原生 ES Module）
 // 事件驱动播放：speech(TTS + RealFaceXG 口型) / narrator / vote / death / private / game_over
 // ============================================================
-import { portrait } from '/rf/frames.js';
+import { portrait } from '../rf/frames.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -111,7 +111,7 @@ const face = {
     if (!char) return;
     this.init();
     this.photo.hidden = false;
-    this.photo.src = `/assets/portraits/${char}.png`;
+    this.photo.src = `assets/portraits/${char}.png`;
     if (this.person === char) return;
     this.person = char;
     try { this.renderer.stop(); } catch (e) {}
@@ -207,7 +207,7 @@ class Playback {
 async function streamPCM(ev, pb, withFrames) {
   let resp;
   try {
-    resp = await fetch(`/api/game/${sid}/audio`, {
+    resp = await fetch(`api/game/${sid}/audio`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ event: ev.id }),
@@ -409,7 +409,7 @@ function renderServices() {
 async function refreshHealth() {
   const wasReady = faceReady;
   try {
-    const r = await fetch('/api/health');
+    const r = await fetch('api/health');
     health = await r.json();
   } catch (e) {
     health = null;
@@ -436,7 +436,7 @@ async function startGame() {
   const oldText = btn.textContent;
   btn.textContent = '正在入座…';
   try {
-    const res = await api('POST', '/api/game/new', { avatar: selectedAvatar });
+    const res = await api('POST', 'api/game/new', { avatar: selectedAvatar });
     if (!res.ok || res.data.error) throw new Error(res.data.error || '开局失败');
     sid = res.data.sid;
     history.replaceState(null, '', `#g=${sid}`);
@@ -493,7 +493,7 @@ function backToLobby() {
 async function tryResume() {
   const m = location.hash.match(/^#g=([a-z0-9]+)$/);
   if (!m) return false;
-  const r = await api('GET', `/api/game/${m[1]}/state`);
+  const r = await api('GET', `api/game/${m[1]}/state`);
   if (!r.ok || r.data.error) { history.replaceState(null, '', location.pathname); return false; }
   sid = m[1];
   state = r.data.state;
@@ -511,7 +511,7 @@ async function tryResume() {
   if (state.finished) { showEndOverlay(); return true; }
   if (need) { renderNeed(need); return true; }
   setDockBusy('正在恢复对局…', false);
-  const adv = await api('POST', `/api/game/${sid}/advance`, {});
+  const adv = await api('POST', `api/game/${sid}/advance`, {});
   if (adv.ok) applyResponse(adv.data);
   else toast(adv.data.error || '恢复失败', true);
   return true;
@@ -575,7 +575,7 @@ async function afterQueueDrain() {
     return;
   }
   setDockBusy('正在推进剧情…', false);
-  const res = await api('POST', `/api/game/${sid}/advance`, {});
+  const res = await api('POST', `api/game/${sid}/advance`, {});
   if (!res.ok || res.data.error) {
     toast(res.data.error || '推进失败', true);
     setDockIdle('推进失败，请刷新页面重试');
@@ -757,7 +757,8 @@ function buildSeats() {
     el.style.top = `${y.toFixed(2)}%`;
     el.innerHTML = `
       <div class="seat-portrait">
-        <img src="/assets/thumbs/${p.char}.jpg" alt="${escapeHtml(p.name)}">
+        <img src="assets/thumbs/${p.char}.jpg" alt="${escapeHtml(p.name)}">
+
         <span class="seat-num">${p.seat}</span>
         ${p.human ? '<span class="seat-you">你</span>' : ''}
         <span class="seat-dead-tag">出局</span>
@@ -817,7 +818,7 @@ function renderMeCard() {
   }
   $('#me-card').innerHTML = `
     <div class="me-top">
-      <img class="me-avatar" src="/assets/thumbs/${h.char}.jpg" alt="">
+      <img class="me-avatar" src="assets/thumbs/${h.char}.jpg" alt="">
       <div class="me-who">
         <div class="me-name">${escapeHtml(h.name)}${h.alive ? '' : ' · 出局'}</div>
         <div class="me-seat">${h.seat}号 · 你 · ${escapeHtml(c.job || '')}</div>
@@ -1162,7 +1163,7 @@ async function submitAction(payload) {
   clearSeatHighlights();
   ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
   setDockBusy('正在处理你的行动…', false);
-  const res = await api('POST', `/api/game/${sid}/action`, { ...payload, version: state.version });
+  const res = await api('POST', `api/game/${sid}/action`, { ...payload, version: state.version });
   if (!res.ok || res.data.error) {
     toast(res.data.error || '操作失败', true);
     if (res.data && res.data.state) {
@@ -1197,7 +1198,7 @@ function showEndOverlay() {
     const div = document.createElement('div');
     div.className = `end-role-card${p.human ? ' is-human' : ''}${p.alive ? '' : ' is-dead'}`;
     div.innerHTML = `
-      <img src="/assets/thumbs/${p.char}.jpg" alt="">
+      <img src="assets/thumbs/${p.char}.jpg" alt="">
       <div>
         <div class="er-name">${p.seat}号 ${escapeHtml(p.name)}${p.human ? ' · 你' : ''}</div>
         <div class="er-sub">${p.alive ? '存活' : '出局'} · ${escapeHtml((chars[p.char] || {}).job || '')}</div>
@@ -1234,7 +1235,7 @@ async function init() {
   });
 
   try {
-    const r = await api('GET', '/api/meta');
+    const r = await api('GET', 'api/meta');
     if (!r.ok) throw new Error('加载角色资料失败');
     meta = r.data;
   } catch (e) {
