@@ -36,6 +36,7 @@ SESSIONS_DIR = ROOT / "data" / "sessions"
 SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
 SID_RE = re.compile(r"^[a-z0-9]{6,40}$")
 WEB_DIR = ROOT / "web"
+V2_DIR = WEB_DIR / "v2"
 ASSETS_DIR = ROOT / "assets"
 REALFACE_UI = Path(os.environ.get("REALFACEXG_HOME", "/Users/fxg/Documents/Newproj/2026/RealFaceXG")) / "studio-v2" / "ui"
 RULES_MD = (ROOT / "docs" / "游戏规则.md").read_text(encoding="utf-8") if (ROOT / "docs" / "游戏规则.md").exists() else ""
@@ -322,6 +323,26 @@ async def page_static(request):
         raise web.HTTPNotFound()
     headers = {"Cache-Control": "no-cache"}
     return web.FileResponse(path, headers=headers)
+
+
+async def page_v2_root(request):
+    # 相对 Location：无论直连还是挂在公用服务的子路径反代下，都跳到 v2/
+    raise web.HTTPFound("v2/")
+
+
+async def page_v2_index(request):
+    return web.FileResponse(V2_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+async def page_v2_static(request):
+    rel = request.match_info["tail"]
+    v2 = V2_DIR.resolve()
+    path = (V2_DIR / rel).resolve()
+    if not str(path).startswith(str(v2) + os.sep) and path != v2 / "index.html":
+        raise web.HTTPNotFound()
+    if not path.is_file():
+        raise web.HTTPNotFound()
+    return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
 async def page_assets(request):
@@ -915,6 +936,13 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app.router.add_get("/rf/frames.js", page_frames_js)
     app.router.add_get("/preview", proxy_preview)
     app.router.add_get("/chat-frames", proxy_chat_frames)
+
+    # UI v2（RealFaceXG 风格全屏人脸版）：接口与 v1 完全共用，仅多一套页面与口型帧通道
+    app.router.add_get("/v2", page_v2_root)
+    app.router.add_get("/v2/", page_v2_index)
+    app.router.add_get("/v2/chat-frames", proxy_chat_frames)
+    app.router.add_get("/v2/preview", proxy_preview)   # frames.js 用相对路径请求 preview
+    app.router.add_get("/v2/{tail:.*}", page_v2_static)
 
     app.router.add_get("/api/meta", api_meta)
     app.router.add_get("/api/health", api_health)

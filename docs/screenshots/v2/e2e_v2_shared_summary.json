@@ -1,0 +1,60 @@
+{
+  "url": "http://127.0.0.1:8082/webharness_jubensha/werewolf/v2/",
+  "lobby": {
+    "name": "林知夏",
+    "start": "以 林知夏 入座 · 9 人局",
+    "services": "Qwen4 本地 在线 DeepSeek 1214 在线 语音合成 不可用 语音识别 就绪 RealFaceXG 就绪",
+    "thumbsOk": 12,
+    "faceOk": true
+  },
+  "ws": [
+    {
+      "url": "ws://127.0.0.1:8082/webharness_jubensha/werewolf/v2/chat-frames",
+      "sent": 0,
+      "received": 0
+    }
+  ],
+  "outside": [
+    "http://127.0.0.1:8082/webharness_jubensha/index.html",
+    "http://127.0.0.1:8082/login",
+    "http://127.0.0.1:8082/webharness_jubensha/index.html",
+    "http://127.0.0.1:8082/webharness_jubensha/assets/panoramas/pano_01_laidian.png",
+    "http://127.0.0.1:8082/webharness_jubensha/data/catalog.js"
+  ],
+  "bad": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (File not found)"
+  ],
+  "pageErrors": [],
+  "shots": [
+    "v2-shared-01-lobby.png",
+    "v2-shared-02-face.png"
+  ],
+  "face": {
+    "name": "小北",
+    "sub": "1号 · 程序员 · 正在发言",
+    "photoOk": true,
+    "src": "../assets/portraits/xiaobei.png",
+    "caption": "各位好，我是1号小北。首夜平安夜，我、我比较放心的，女巫可能用了解药，或者狼人空刀。不过从概率上讲，首夜直接刀人的可能性",
+    "canvasDatasetPerson": "xiaobei"
+  },
+  "elapsedS": 6,
+  "lastMeta": {
+    "game": true,
+    "view": "face",
+    "caption": true,
+    "myTurn": false,
+    "need": false,
+    "busy": true,
+    "name": "小北",
+    "photoOk": true,
+    "canvasData": 2070
+  },
+  "wsTest": {
+    "url": "http://127.0.0.1:8082/webharness_jubensha/werewolf/v2/chat-frames",
+    "events": [
+      "open",
+      "timeout"
+    ]
+  }
+}

@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101319">
+  <title>AI 狼人杀 · RealFaceXG</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ============================== 选角大厅 ============================== -->
+  <section id="screen-lobby" class="screen active">
+    <div class="lobby-bg" id="lobby-bg"></div>
+    <img class="lobby-face" id="lobby-face" alt="">
+    <div class="lobby-shade"></div>
+
+    <header class="topbar lobby-top">
+      <div class="brand">
+        <span class="brand-mark">狼</span>
+        <b>AI 狼人杀</b>
+        <span class="dot-status" id="lobby-dot">连接中…</span>
+      </div>
+      <div class="top-actions">
+        <button class="rbtn" id="btn-rules-lobby" type="button">规则</button>
+        <a class="rbtn" href="../">旧版</a>
+      </div>
+    </header>
+
+    <div class="lobby-cast">
+      <div class="cast-rail" id="char-rail" role="group" aria-label="选择你的形象"></div>
+    </div>
+
+    <div class="lobby-about">
+      <h1 id="lobby-name">选择你的形象</h1>
+      <p id="lobby-detail">12 位角色 · 你选 1 位，AI 从其余角色中抽取</p>
+    </div>
+
+    <div class="lobby-panel" id="lobby-panel">
+      <div class="lp-block">
+        <div class="lp-label">选择版型 <span class="lp-hint" id="board-hint"></span></div>
+        <div class="pill-row" id="board-row"></div>
+      </div>
+      <div class="lp-block">
+        <div class="lp-label">AI 引擎 <span class="lp-hint" id="llm-hint"></span></div>
+        <div class="pill-row" id="llm-row"></div>
+        <div class="pill-row think-row" id="think-row" hidden></div>
+      </div>
+      <div class="lobby-chips" id="lobby-chips"></div>
+      <p class="lobby-blurb" id="lobby-blurb"></p>
+    </div>
+
+    <div class="lobby-dock">
+      <div class="lobby-services" id="lobby-services"></div>
+      <button class="cta" id="btn-start" type="button" disabled>入座开局</button>
+    </div>
+  </section>
+
+  <!-- ============================== 对局 ============================== -->
+  <section id="screen-game" class="screen" data-view="table">
+
+    <!-- ---------------- 桌面视图（不发言时 / 法官播报 / 人类操作） ---------------- -->
+    <div id="view-table">
+      <header class="topbar game-top">
+        <div class="brand">
+          <span class="brand-mark sm">狼</span>
+          <b>AI 狼人杀</b>
+          <span class="pill-tag" id="phase-label">准备中…</span>
+        </div>
+        <div class="top-actions">
+          <button class="rbtn danger" id="btn-explode" type="button" hidden title="狼人自爆：亮明身份出局，当天剩余发言与投票终止，直接进入黑夜">💥 自爆</button>
+          <button class="rbtn icon" id="btn-sound-t" type="button" title="声音">🔊</button>
+          <button class="rbtn icon" id="btn-log" type="button" title="对局记录">📜</button>
+          <button class="rbtn" id="btn-leave" type="button">退出</button>
+        </div>
+      </header>
+
+      <div class="table-stage" id="table-stage">
+        <div class="table-ring"></div>
+        <div class="seats" id="seats"></div>
+        <div class="table-center" id="table-center">
+          <div class="tc-round" id="tc-round"></div>
+          <div class="tc-phase" id="tc-phase">准备中…</div>
+          <div class="tc-status" id="tc-status" hidden></div>
+        </div>
+      </div>
+
+      <aside class="me-card" id="me-card"></aside>
+
+      <div class="narrator" id="narrator" hidden>
+        <span class="narrator-tag">法官</span>
+        <p id="narrator-text"></p>
+      </div>
+
+      <div class="dock" id="dock"></div>
+    </div>
+
+    <!-- ---------------- 发言视图（发言人脸部全屏 + 悬浮 UI） ---------------- -->
+    <div id="view-face">
+      <div class="face-bg" id="face-bg"></div>
+      <img id="face-photo" alt="" hidden>
+      <canvas id="face-canvas" width="448" height="448"></canvas>
+      <div class="face-shade"></div>
+
+      <header class="topbar face-top">
+        <div class="brand">
+          <span class="brand-mark sm">狼</span>
+          <b>AI 狼人杀</b>
+          <span class="dot-status" id="face-phase"></span>
+        </div>
+        <div class="top-actions">
+          <button class="rbtn" id="btn-skip-f" type="button" hidden>跳过 ⏭</button>
+          <button class="rbtn danger" id="btn-explode-f" type="button" hidden title="狼人自爆">💥 自爆</button>
+          <button class="rbtn icon" id="btn-sound-f" type="button" title="声音">🔊</button>
+          <button class="rbtn icon" id="btn-log-f" type="button" title="对局记录">📜</button>
+          <button class="rbtn" id="btn-leave-f" type="button">退出</button>
+        </div>
+      </header>
+
+      <aside class="cast" id="face-cast" aria-label="在场玩家"></aside>
+
+      <div class="face-who">
+        <div class="fw-name" id="face-name">—</div>
+        <div class="fw-sub" id="face-sub"></div>
+      </div>
+
+      <div class="face-caption" id="face-caption" hidden><p id="face-text"></p></div>
+
+      <div class="face-transcript" id="face-transcript" hidden>
+        <p id="transcript-text"></p>
+        <div class="ft-actions">
+          <button class="glass-btn" id="btn-retry" type="button">重说</button>
+          <button class="send-btn" id="btn-send-speak" type="button">发送</button>
+        </div>
+      </div>
+
+      <div class="face-compose" id="face-compose" hidden>
+        <textarea id="speak-input" maxlength="200" rows="2" placeholder="也可以打字输入你的发言…"></textarea>
+        <div class="fc-side">
+          <span class="fc-count" id="speak-counter">0 / 200</span>
+          <div class="fc-btns">
+            <button class="round-ghost sm" id="btn-kb-back" type="button" title="改用语音">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11.5a7 7 0 0 0 14 0"/><path d="M12 18.5V22"/></svg>
+            </button>
+            <button class="send-btn" id="btn-compose-send" type="button" disabled>发送</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="face-dock" id="face-dock" hidden>
+        <p class="fd-hint" id="fd-hint">点击麦克风开始说话</p>
+        <div class="fd-controls">
+          <button class="mic-big" id="btn-mic-big" type="button" aria-label="开始说话" aria-pressed="false" title="点击说话，说完会自动停止">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11.5a7 7 0 0 0 14 0"/><path d="M12 18.5V22"/></svg>
+          </button>
+          <button class="round-ghost" id="btn-kb" type="button" aria-label="键盘输入" title="键盘输入（备用）">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.2"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M8.5 14h7"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---------------- 对局记录抽屉 ---------------- -->
+    <aside class="drawer" id="drawer" hidden>
+      <div class="drawer-head">
+        <div><span class="drawer-title">对局记录</span><span class="drawer-round" id="side-round"></span></div>
+        <button class="rbtn" id="btn-drawer-close" type="button">关闭</button>
+      </div>
+      <div class="log" id="log"></div>
+    </aside>
+
+    <!-- ---------------- 结算遮罩 ---------------- -->
+    <div class="overlay" id="overlay-end" hidden>
+      <div class="end-card">
+        <p class="eyebrow" id="end-eyebrow">GAME OVER</p>
+        <h2 id="end-title">好人阵营胜利</h2>
+        <p class="end-reason" id="end-reason"></p>
+        <div class="end-vip" id="end-vip" hidden></div>
+        <div class="end-tabs" id="end-tabs">
+          <button type="button" class="end-tab active" data-tab="roles">身份结算</button>
+          <button type="button" class="end-tab" data-tab="review">本局复盘</button>
+        </div>
+        <div class="end-panel" id="end-panel-roles">
+          <div class="end-roles" id="end-roles"></div>
+        </div>
+        <div class="end-panel" id="end-panel-review" hidden>
+          <div class="end-review" id="end-review"></div>
+        </div>
+        <div class="end-actions">
+          <button class="primary-btn" id="btn-again" type="button">再来一局</button>
+          <button class="ghost-btn" id="btn-view-table" type="button">查看牌桌</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---------------- 规则弹窗 ---------------- -->
+    <div class="overlay" id="modal-rules" hidden>
+      <div class="rules-card">
+        <div class="rules-head">
+          <h2 id="rules-title">规则说明</h2>
+          <button class="ghost-btn" id="btn-rules-close" type="button">关闭</button>
+        </div>
+        <pre id="rules-text"></pre>
+      </div>
+    </div>
+  </section>
+
+  <div class="toast" id="toast" hidden></div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

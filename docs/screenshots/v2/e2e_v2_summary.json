@@ -1,0 +1,68 @@
+{
+  "base": "http://127.0.0.1:8098",
+  "shots": [
+    "docs/screenshots/v2/v2-desktop-01-lobby.png",
+    "docs/screenshots/v2/v2-desktop-02-table.png",
+    "docs/screenshots/v2/v2-desktop-04-myturn.png",
+    "docs/screenshots/v2/v2-desktop-04-compose.png",
+    "docs/screenshots/v2/v2-desktop-03-face.png",
+    "docs/screenshots/v2/v2-desktop-04-need.png",
+    "docs/screenshots/v2/v2-desktop-07-end.png",
+    "docs/screenshots/v2/v2-m-01-lobby.png",
+    "docs/screenshots/v2/v2-m-02-table.png",
+    "docs/screenshots/v2/v2-m-04-myturn.png",
+    "docs/screenshots/v2/v2-m-04-compose.png",
+    "docs/screenshots/v2/v2-m-03-face.png",
+    "docs/screenshots/v2/v2-m-04-need.png",
+    "docs/screenshots/v2/v2-m-07-end.png"
+  ],
+  "checks": {
+    "lobby_desktop": {
+      "name": "林知夏",
+      "selected": 1,
+      "boards": 5,
+      "start": "以 林知夏 入座 · 9 人局",
+      "faceSrc": "../assets/portraits/linzhixia.png"
+    },
+    "voiceCmd": {
+      "d12": "12号",
+      "d3": "3号",
+      "label": "3号 糖糖"
+    },
+    "desktop": {
+      "ended": true,
+      "ms": 79757,
+      "seen": [
+        "table",
+        "myturn",
+        "compose",
+        "face",
+        "need",
+        "end"
+      ]
+    },
+    "endVisible": true,
+    "lobby_m": {
+      "name": "林知夏",
+      "selected": 1,
+      "boards": 5,
+      "start": "以 林知夏 入座 · 9 人局",
+      "faceSrc": "../assets/portraits/linzhixia.png"
+    },
+    "mobile": {
+      "ended": true,
+      "ms": 79015,
+      "seen": [
+        "table",
+        "myturn",
+        "compose",
+        "face",
+        "need",
+        "end"
+      ]
+    }
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": []
+}
