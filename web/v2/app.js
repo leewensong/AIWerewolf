@@ -6,8 +6,12 @@
 //   · 不发言：牌桌视图（环形座位 / 身份卡 / 底部操作坞 / 法官播报）
 //   · 语音优先：大麦克风按钮（说完自动停 + ASR）→ 确认发送；其他操作支持语音指令；
 //     键盘输入仅作备用（点键盘图标才出现）
+//   · 人物互动（对齐 RealFaceXG）：待机注视/眨眼、拖拽转头、点眼闭眼、点脸微笑、双击回正；
+//     发言内容 → 情绪/表情/手势（看向被指认的人、摇头、点头、低头、惊讶等）
 // ============================================================
-import { portrait } from '../rf/frames.js';
+import { portrait } from './frames.js';
+import { Attention } from './attention.js';
+import { bindFaceGestures, analyzeSpeech } from './faceacting.js';
 import { Presence } from './presence.js';
 
 const API = '../api'; // 页面挂在 /v2/ 下，接口与静态资源全部走同源相对路径
@@ -144,6 +148,7 @@ const audio = {
   },
 };
 
+const FACE_BASE = { mood: 'calm', strength: 0.72 };
 const face = {
   person: null,
   renderer: null,
@@ -151,28 +156,95 @@ const face = {
   caption: null,
   photo: null,
   inited: false,
+  attention: null,
+  pose: { yaw: 0, pitch: 0 },
+  mood: FACE_BASE.mood,
+  strength: FACE_BASE.strength,
+  lastAct: null,
+  moodTimer: 0,
+  hintTimer: 0,
+  hintShown: false,
   init() {
     if (this.inited) return;
     this.canvas = $('#face-canvas');
     this.caption = document.createElement('div'); // frames.js 的 hold() 需要一个带 hidden 的元素
     this.photo = $('#face-photo');
+    this.attention = new Attention(performance.now());
+    this.mood = FACE_BASE.mood;
+    this.strength = FACE_BASE.strength;
+    this.pose.yaw = 0;
+    this.pose.pitch = 0;
     this.renderer = portrait(
       this.canvas,
       this.caption,
       () => ({
         person: this.person || (state && state.human && state.human.char) || 'linzhixia',
-        strength: 0.72,
-        yaw: 0,
-        pitch: 0,
-        gaze: 'camera',
+        mood: this.mood,
+        strength: this.strength,
+        yaw: this.pose.yaw,
+        pitch: this.pose.pitch,
+        gaze: 'auto',
         vergence: 0,
       }),
       (msg) => { console.warn('[face]', msg); },
       null,
-      () => currentView === 'face',   // 只在发言视图渲染，不浪费 GPU
+      () => currentView === 'face' && faceReady,   // 只在发言视图且人脸服务就绪时渲染，不浪费 GPU
       () => {},
     );
+    try { this.renderer.setIdleFps(12); } catch (e) {}
+    // 待机注视 / 眨眼 / 说话专注：rAF 循环由 frames.js 的 animate 驱动
+    this.renderer.animate(this.attention, (head) => {
+      if (!head) return;
+      if (head.yaw != null) this.pose.yaw = Math.max(-45, Math.min(45, Math.round(head.yaw)));
+      if (head.pitch != null) this.pose.pitch = Math.max(-15, Math.min(15, Math.round(head.pitch)));
+      this.syncPoseUI();
+    });
+    // 手势：拖拽转头 / 点眼睛闭眼 / 点脸微笑 / 双击回正
+    const root = $('#view-face');
+    if (root) {
+      bindFaceGestures(root, {
+        canvas: this.canvas,
+        getPerson: () => this.person,
+        getPose: () => this.pose,
+        isEnabled: () => !!faceReady && currentView === 'face'
+          && !!$('#overlay-end')?.hidden && !!$('#modal-rules')?.hidden,
+        setPose: (yaw, pitch) => { this.pose.yaw = yaw; this.pose.pitch = pitch; this.syncPoseUI(); },
+        onHead: () => { try { this.renderer.manual('head', performance.now()); } catch (e) {} },
+        onReset: () => {
+          try { this.renderer.manual('reset', performance.now()); } catch (e) {}
+          this.attention?.nudge();
+          toast('已回正', false, 1100);
+        },
+        onTap: (part) => {
+          try { this.renderer.tap(part, performance.now()); } catch (e) {}
+          this.attention?.nudge();
+          if (part === 'left' || part === 'right') toast(`已闭${part === 'left' ? '左' : '右'}眼 · 再点一次睁开`, false, 1100);
+          else toast('已微笑 · 再点一次恢复', false, 1100);
+        },
+      });
+    }
     this.inited = true;
+    this.syncPoseUI();
+  },
+  syncPoseUI() {
+    const vf = $('#view-face');
+    if (vf) vf.dataset.pose = `${this.pose.yaw},${this.pose.pitch}`;
+  },
+  setMood(mood, strength) {
+    if (this.moodTimer) { clearTimeout(this.moodTimer); this.moodTimer = 0; }
+    this.mood = mood || 'calm';
+    this.strength = Number.isFinite(strength) ? strength : FACE_BASE.strength;
+    const vf = $('#view-face');
+    if (vf) vf.dataset.mood = this.mood;
+    this.refreshPreview();
+  },
+  relaxLater(ms = 1200) {
+    if (this.moodTimer) clearTimeout(this.moodTimer);
+    this.moodTimer = setTimeout(() => {
+      this.moodTimer = 0;
+      if (currentView !== 'face' || speakNeed) return;
+      this.setMood(FACE_BASE.mood, FACE_BASE.strength);
+    }, ms);
   },
   show(char) {
     if (!char) return;
@@ -183,10 +255,88 @@ const face = {
     const bg = $('#face-bg');
     if (bg) bg.style.backgroundImage = `url("${pic}")`;
     if (this.person === char) { this.refreshPreview(); return; }
+    if (this.moodTimer) { clearTimeout(this.moodTimer); this.moodTimer = 0; }
     this.person = char;
+    this.mood = FACE_BASE.mood;
+    this.strength = FACE_BASE.strength;
+    this.pose.yaw = 0;
+    this.pose.pitch = 0;
     try { this.renderer.stop(); } catch (e) {}
+    try { this.renderer.clearActions(true); } catch (e) {}
     this.canvas.dataset.person = char;
+    // 先清掉上一位发言人的残留帧，避免新人物头像上叠着旧脸
+    try { this.canvas.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height); } catch (e) {}
+    const vf = $('#view-face');
+    if (vf) { vf.dataset.mood = this.mood; vf.dataset.act = ''; vf.dataset.gesture = ''; }
+    this.syncPoseUI();
     this.refreshPreview();
+  },
+  maybeHint() {
+    if (this.hintShown) return;
+    const el = $('#face-gesture-hint');
+    if (!el) return;
+    this.hintShown = true;
+    el.hidden = false;
+    clearTimeout(this.hintTimer);
+    this.hintTimer = setTimeout(() => { el.hidden = true; }, 4600);
+  },
+  // 一段 AI 发言开始：设定情绪并挂上表情/手势计划（TTS 就绪时跟随音频时钟，否则立即执行）
+  beginSpeech(act, withSpeech) {
+    this.init();
+    this.lastAct = act || null;
+    if (!act) return;
+    this.setMood(act.mood, act.strength);
+    this.attention?.beginSpeech(performance.now());
+    const vf = $('#view-face');
+    if (vf) { vf.dataset.act = act.id || ''; vf.dataset.gesture = act.gesture || ''; }
+    try { this.renderer.act({ ...act.plan, start: withSpeech ? 'with_speech' : 'now' }, 0); } catch (e) {}
+  },
+  // TTS 不可用 / 请求失败：把挂在 with_speech 上的动作放到实时时钟立即播放
+  fallbackSpeech() {
+    try { this.renderer.finishActions(); } catch (e) {}
+  },
+  endSpeech() {
+    this.attention?.endSpeech(performance.now());
+    try { this.renderer.clearActions(false); } catch (e) {}
+    this.relaxLater(1200);
+  },
+  // 轮到我发言：专注看着镜头（轻微摆动 + 眨眼），等待我开口 / 操作
+  beginTurn() {
+    this.init();
+    if (this.moodTimer) { clearTimeout(this.moodTimer); this.moodTimer = 0; }
+    this.setMood('calm', 0.70);
+    this.attention?.beginSpeech(performance.now());
+    const vf = $('#view-face');
+    if (vf) { vf.dataset.act = 'my-turn'; vf.dataset.gesture = ''; }
+  },
+  endTurn() {
+    if (!this.inited) return;
+    this.attention?.endSpeech(performance.now());
+    if (this.moodTimer) { clearTimeout(this.moodTimer); this.moodTimer = 0; }
+    this.mood = FACE_BASE.mood;
+    this.strength = FACE_BASE.strength;
+    const vf = $('#view-face');
+    if (vf && vf.dataset.act === 'my-turn') { vf.dataset.act = ''; vf.dataset.mood = this.mood; }
+  },
+  resetAll() {
+    if (this.moodTimer) { clearTimeout(this.moodTimer); this.moodTimer = 0; }
+    if (this.hintTimer) { clearTimeout(this.hintTimer); this.hintTimer = 0; }
+    this.hintShown = false;
+    this.person = null;
+    this.lastAct = null;
+    this.mood = FACE_BASE.mood;
+    this.strength = FACE_BASE.strength;
+    this.pose.yaw = 0;
+    this.pose.pitch = 0;
+    if (this.inited) {
+      try { this.renderer.stop(); } catch (e) {}
+      try { this.renderer.clearActions(true); } catch (e) {}
+      this.attention?.reset(performance.now());
+    }
+    const hint = $('#face-gesture-hint');
+    if (hint) hint.hidden = true;
+    const vf = $('#view-face');
+    if (vf) { vf.dataset.mood = this.mood; vf.dataset.act = ''; vf.dataset.gesture = ''; vf.dataset.pose = '0,0'; }
   },
   refreshPreview() {
     if (!this.inited || !faceReady || !this.person || currentView !== 'face') return;
@@ -273,7 +423,7 @@ class Playback {
  * 从 ../api/game/{sid}/audio 流式读取 PCM16，WebAudio 播放；
  * withFrames=true 时同时驱动 frames.js 的实时口型（RealFaceXG /chat-frames）。
  */
-async function streamPCM(ev, pb, withFrames) {
+async function streamPCM(ev, pb, withFrames, act) {
   const waitMs = ev.mine ? 40000 : 25000;
   const tctl = new AbortController();
   const waitTimer = setTimeout(() => { try { tctl.abort(); } catch (e) {} }, waitMs);
@@ -314,28 +464,37 @@ async function streamPCM(ev, pb, withFrames) {
   // 口型分片节流：按播放进度“领跑 ~2s”投喂，并把相邻分片合批（≤4.5s，低于 256KB WS 上限）。
   const feedQ = [];
   const FEED_LEAD_S = 2.0;
-  const FEED_MAX_S = 4.5;
+  // 口型 WS（face_worker rf.chat_frames）单条消息上限 256KB：按 3.5s=168KB 切块，避免大 TTS 分片打爆连接
+  const FEED_MAX_S = 3.5;
+  const FEED_MAX_SAMPLES = Math.floor(FEED_MAX_S * 24000);
   const feedFlush = () => {
     if (!withFrames || !rendererStarted || !feedQ.length) return;
     const limit = ctx.currentTime + FEED_LEAD_S;
     if (feedQ[0].when > limit) return;
-    let n = 0;
-    let samples = 0;
-    while (n < feedQ.length && feedQ[n].when <= limit
-      && (n === 0 || samples + feedQ[n].f32.length <= FEED_MAX_S * 24000)) {
-      samples += feedQ[n].f32.length;
-      n += 1;
+    // 取队首块；单块超过上限时先切出前 FEED_MAX_SAMPLES 个样本，余量回填队首（offset/when 相应后移）
+    const head = feedQ.shift();
+    if (head.f32.length > FEED_MAX_SAMPLES) {
+      const dt = FEED_MAX_SAMPLES / 24000;
+      feedQ.unshift({ offset: head.offset + dt, when: head.when + dt, f32: head.f32.subarray(FEED_MAX_SAMPLES) });
+      head.f32 = head.f32.subarray(0, FEED_MAX_SAMPLES);
     }
-    if (!n) return;
-    const head = feedQ[0];
     let arr = head.f32;
-    if (n > 1) {
-      arr = new Float32Array(samples);
-      let p = 0;
-      for (let i = 0; i < n; i++) { arr.set(feedQ[i].f32, p); p += feedQ[i].f32.length; }
+    let samples = arr.length;
+    // 领跑窗口内的小分片可以合批，但合并后不得超过单帧样本上限
+    while (feedQ.length && feedQ[0].when <= limit && samples + feedQ[0].f32.length <= FEED_MAX_SAMPLES) {
+      const next = feedQ.shift();
+      const merged = new Float32Array(samples + next.f32.length);
+      merged.set(arr, 0);
+      merged.set(next.f32, samples);
+      arr = merged;
+      samples += next.f32.length;
     }
-    feedQ.splice(0, n);
-    try { face.renderer.append(arr, head.offset, { idx: 0, text: ev.text }, head.when); } catch (e) {}
+    try {
+      face.renderer.append(arr, head.offset, {
+        idx: 0, text: ev.text,
+        ...(act && { mood: act.mood, strength: act.strength }),
+      }, head.when);
+    } catch (e) {}
   };
   let feedTimer = 0;
 
@@ -416,16 +575,23 @@ async function streamPCM(ev, pb, withFrames) {
   return gotAudio && !pb.aborted;
 }
 
-async function playSpeechEvent(ev) {
+async function playSpeechEvent(ev, act = null) {
   const pb = new Playback();
   activePlayback = pb;
   let ok = false;
-  if (soundOn && ttsAvailable) {
-    try { ok = await streamPCM(ev, pb, true); } catch (e) { ok = false; }
+  const useTts = soundOn && ttsAvailable;
+  if (act) face.beginSpeech(act, useTts);
+  if (useTts) {
+    try { ok = await streamPCM(ev, pb, true, act); } catch (e) { ok = false; }
   }
-  if (pb.aborted) { pb.finish(); return; }
-  if (!ok) await pb.sleep(Math.min(6000, Math.max(1300, 620 + ev.text.length * 48)));
+  if (pb.aborted) { pb.finish(); face.endSpeech(); return; }
+  if (!ok) {
+    // TTS 不可用或失败：挂在 with_speech 上的动作改走实时时钟，表情/阅读节奏照常
+    if (act && useTts) face.fallbackSpeech();
+    await pb.sleep(Math.min(6000, Math.max(1300, 620 + ev.text.length * 48)));
+  }
   pb.finish();
+  face.endSpeech();
 }
 
 async function playNarratorEvent(ev) {
@@ -462,6 +628,7 @@ function setView(v) {
     if (faceReady && face.person) requestAnimationFrame(() => face.refreshPreview());
   } else if (prev === 'face') {
     $('#btn-skip-f').hidden = true;
+    face.endTurn();
   }
 }
 
@@ -723,7 +890,7 @@ function resetGameView() {
   speakBusy = false;
   const endVip = $('#end-vip');
   if (endVip) { endVip.hidden = true; endVip.innerHTML = ''; }
-  face.person = null;
+  face.resetAll();
   if (face.inited) { try { face.renderer.stop(); } catch (e) {} }
   $('#seats').innerHTML = '';
   $('#face-cast').innerHTML = '';
@@ -1086,6 +1253,7 @@ function hideSpeakDock() {
   speakTranscript = '';
   speakBusy = false;
   if (vrec && vrec.mode === 'speak') cancelVoice();
+  face.endTurn();
 }
 
 // ------------------------------ 事件播放 ------------------------------
@@ -1172,6 +1340,7 @@ async function handleSpeech(ev) {
   setView('face');
   markSpeaking(ev.seat);
   face.show(ev.char);
+  face.maybeHint();
   const tagMap = { speech: '正在发言', pk: 'PK 发言', last_words: '遗言', hunter_shot: '猎人宣言', wolf_chat: '狼人密语' };
   const tag = ev.kind === 'hunter_shot' && ev.rname ? `${ev.rname}宣言` : (tagMap[ev.kind] || '正在发言');
   const c = meta.characters.find((x) => x.id === ev.char) || {};
@@ -1180,7 +1349,9 @@ async function handleSpeech(ev) {
   appendLog(speechLogLine(ev), ev.kind === 'wolf_chat' ? 'l-whisper' : 'l-speech');
   const canSkip = soundOn && ttsAvailable;
   $('#btn-skip-f').hidden = !canSkip;
-  await playSpeechEvent(ev);
+  // 根据发言内容决定表情 / mood / 手势（看向被提到的人、摇头、点头、低头、惊讶…）
+  const act = analyzeSpeech(ev, { total: (state && state.seats && state.seats.length) || 9 });
+  await playSpeechEvent(ev, act);
   $('#btn-skip-f').hidden = true;
   clearSpeaking();
 }
@@ -1594,6 +1765,7 @@ async function finalizeVoice(cur) {
     if (!text) throw new Error('没有听清');
     if (wasSpeak) speakBusy = false;
     resetBtn();
+    if (wasSpeak) face.attention?.nudge();   // 听到你的话了：轻点一下头回应
     if (wasSpeak && speakNeed) setMicUI('idle', '已识别：确认后发送；不满意可以点「重说」');
     cur.onText(text);
   } catch (e) {
@@ -1624,6 +1796,8 @@ function renderSpeakNeed(n) {
   clearSpeaking();
   markSpeaking(h.seat);
   face.show(h.char);
+  face.maybeHint();
+  face.beginTurn();
   setFaceMeta(`${h.name}（你）`, `${h.seat}号 · ${c.job || ''} · 轮到你发言`);
   setFaceCaption('', '');
   const descMap = {
@@ -2599,7 +2773,13 @@ init();
 
 // 调试 / 自动化测试钩子（只读暴露纯函数，不影响正常流程）
 window.__wwV2 = {
-  cnToDigits, extractSeat, handleVoiceCommand, getView: () => currentView, getState: () => state,
+  cnToDigits, extractSeat, handleVoiceCommand, analyzeSpeech, getView: () => currentView, getState: () => state,
+  face: () => ({
+    ready: !!faceReady, person: face.person, pose: { ...face.pose }, mood: face.mood, strength: face.strength,
+    act: face.lastAct ? { id: face.lastAct.id, gesture: face.lastAct.gesture, label: face.lastAct.label, yaw: face.lastAct.yaw, steps: face.lastAct.plan.steps.length } : null,
+    attention: face.attention ? { playing: face.attention.playing, waiting: face.attention.waiting } : null,
+    canvasTick: face.canvas ? face.canvas.dataset.time || '' : '',
+  }),
   voice: () => ({
     hasRec: !!vrec, stopped: vrec ? vrec.stopped : null, spoke: vrec ? vrec.spoke : null,
     age: vrec ? Math.round(performance.now() - vrec.t0) : null, raf: vrec ? vrec.raf : null,

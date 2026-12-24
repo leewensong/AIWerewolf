@@ -1,0 +1,292 @@
+{
+  "url": "",
+  "profiles": {
+    "desktop": {
+      "ok": true,
+      "attempts": [
+        {
+          "attempt": 1,
+          "ok": true,
+          "stepsOk": true,
+          "liveOk": true,
+          "delta": {
+            "frames": 95,
+            "yawFrames": 61,
+            "eyelidClosedFrames": 39,
+            "smileFrames": 20
+          },
+          "steps": [
+            {
+              "step": "before",
+              "shot": "v2-gesture-desktop-0-before.png",
+              "pose": "0,0",
+              "person": "shenwan",
+              "act": "accuse"
+            },
+            {
+              "step": "drag",
+              "pose": "24,0",
+              "midPose": "24,0",
+              "shot": "v2-gesture-desktop-1-drag.png",
+              "ok": true
+            },
+            {
+              "step": "wink",
+              "point": [
+                675,
+                308
+              ],
+              "nx": 0.44966666666666666,
+              "ny": 0.342,
+              "toast": "已闭左眼 · 再点一次睁开",
+              "pose": "24,0",
+              "shot": "v2-gesture-desktop-2-wink.png",
+              "ok": true
+            },
+            {
+              "step": "smile",
+              "point": [
+                751,
+                358
+              ],
+              "toast": "已微笑 · 再点一次恢复",
+              "pose": "24,0",
+              "shot": "v2-gesture-desktop-3-smile.png",
+              "ok": true
+            },
+            {
+              "step": "reset",
+              "point": [
+                751,
+                358
+              ],
+              "toast": "已回正",
+              "pose": "0,0",
+              "shot": "v2-gesture-desktop-4-reset.png",
+              "ok": true
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "warnings": [],
+      "ws": {
+        "frames": 103,
+        "closedWithWarning": 0,
+        "yawFrames": 61,
+        "eyelidClosedFrames": 39,
+        "smileFrames": 20
+      },
+      "started": true,
+      "passed": {
+        "attempt": 1,
+        "ok": true,
+        "stepsOk": true,
+        "liveOk": true,
+        "delta": {
+          "frames": 95,
+          "yawFrames": 61,
+          "eyelidClosedFrames": 39,
+          "smileFrames": 20
+        },
+        "steps": [
+          {
+            "step": "before",
+            "shot": "v2-gesture-desktop-0-before.png",
+            "pose": "0,0",
+            "person": "shenwan",
+            "act": "accuse"
+          },
+          {
+            "step": "drag",
+            "pose": "24,0",
+            "midPose": "24,0",
+            "shot": "v2-gesture-desktop-1-drag.png",
+            "ok": true
+          },
+          {
+            "step": "wink",
+            "point": [
+              675,
+              308
+            ],
+            "nx": 0.44966666666666666,
+            "ny": 0.342,
+            "toast": "已闭左眼 · 再点一次睁开",
+            "pose": "24,0",
+            "shot": "v2-gesture-desktop-2-wink.png",
+            "ok": true
+          },
+          {
+            "step": "smile",
+            "point": [
+              751,
+              358
+            ],
+            "toast": "已微笑 · 再点一次恢复",
+            "pose": "24,0",
+            "shot": "v2-gesture-desktop-3-smile.png",
+            "ok": true
+          },
+          {
+            "step": "reset",
+            "point": [
+              751,
+              358
+            ],
+            "toast": "已回正",
+            "pose": "0,0",
+            "shot": "v2-gesture-desktop-4-reset.png",
+            "ok": true
+          }
+        ]
+      },
+      "wsFramesTotal": 103
+    },
+    "mobile": {
+      "ok": true,
+      "attempts": [
+        {
+          "attempt": 1,
+          "ok": true,
+          "stepsOk": true,
+          "liveOk": true,
+          "delta": {
+            "frames": 105,
+            "yawFrames": 67,
+            "eyelidClosedFrames": 43,
+            "smileFrames": 22
+          },
+          "steps": [
+            {
+              "step": "before",
+              "shot": "v2-gesture-mobile-0-before.png",
+              "pose": "0,0",
+              "person": "chenshi",
+              "act": "accuse"
+            },
+            {
+              "step": "drag",
+              "pose": "25,1",
+              "midPose": "25,1",
+              "shot": "v2-gesture-mobile-1-drag.png",
+              "ok": true
+            },
+            {
+              "step": "wink",
+              "point": [
+                112,
+                281
+              ],
+              "nx": 0.4011111111111111,
+              "ny": 0.333,
+              "toast": "已闭左眼 · 再点一次睁开",
+              "pose": "25,1",
+              "shot": "v2-gesture-mobile-2-wink.png",
+              "ok": true
+            },
+            {
+              "step": "smile",
+              "point": [
+                192,
+                315
+              ],
+              "toast": "已微笑 · 再点一次恢复",
+              "pose": "25,1",
+              "shot": "v2-gesture-mobile-3-smile.png",
+              "ok": true
+            },
+            {
+              "step": "reset",
+              "point": [
+                192,
+                315
+              ],
+              "toast": "已回正",
+              "pose": "0,0",
+              "shot": "v2-gesture-mobile-4-reset.png",
+              "ok": true
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "warnings": [],
+      "ws": {
+        "frames": 111,
+        "closedWithWarning": 0,
+        "yawFrames": 67,
+        "eyelidClosedFrames": 43,
+        "smileFrames": 22
+      },
+      "started": true,
+      "passed": {
+        "attempt": 1,
+        "ok": true,
+        "stepsOk": true,
+        "liveOk": true,
+        "delta": {
+          "frames": 105,
+          "yawFrames": 67,
+          "eyelidClosedFrames": 43,
+          "smileFrames": 22
+        },
+        "steps": [
+          {
+            "step": "before",
+            "shot": "v2-gesture-mobile-0-before.png",
+            "pose": "0,0",
+            "person": "chenshi",
+            "act": "accuse"
+          },
+          {
+            "step": "drag",
+            "pose": "25,1",
+            "midPose": "25,1",
+            "shot": "v2-gesture-mobile-1-drag.png",
+            "ok": true
+          },
+          {
+            "step": "wink",
+            "point": [
+              112,
+              281
+            ],
+            "nx": 0.4011111111111111,
+            "ny": 0.333,
+            "toast": "已闭左眼 · 再点一次睁开",
+            "pose": "25,1",
+            "shot": "v2-gesture-mobile-2-wink.png",
+            "ok": true
+          },
+          {
+            "step": "smile",
+            "point": [
+              192,
+              315
+            ],
+            "toast": "已微笑 · 再点一次恢复",
+            "pose": "25,1",
+            "shot": "v2-gesture-mobile-3-smile.png",
+            "ok": true
+          },
+          {
+            "step": "reset",
+            "point": [
+              192,
+              315
+            ],
+            "toast": "已回正",
+            "pose": "0,0",
+            "shot": "v2-gesture-mobile-4-reset.png",
+            "ok": true
+          }
+        ]
+      },
+      "wsFramesTotal": 111
+    }
+  },
+  "startedAt": "2026-12-23T20:25:19.562Z",
+  "finishedAt": "2026-12-23T20:26:03.361Z",
+  "ok": true
+}
