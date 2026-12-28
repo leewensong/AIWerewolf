@@ -32,16 +32,26 @@ class ScriptedAI(LocalAI):
         self.guard_target = None         # None=空守 | int | callable(ctx, candidates, last) -> int|None
         self.speech_text = "我是好人，先听后面的发言，过。"
         self.vip_votes = {}              # seat -> target | callable(ctx, candidates)（赛后 VIP 评选）
+        self.scapegoat_votes = {}        # seat -> target | callable(ctx, candidates)（赛后背锅侠评选）
+        # 警长竞选（上警）：默认所有人不上警 / 不退水 / 投第一个候选人 / 警左 / 撕警徽，由测试按需覆盖
+        self.sheriff_signup = {}         # seat -> bool | callable(ctx) -> bool
+        self.sheriff_withdraw = {}       # seat -> bool | callable(ctx) -> bool
+        self.sheriff_vote = {}           # seat -> int | 'abstain' | callable(ctx, candidates) -> int|None
+        self.sheriff_order = "left"      # 'left' | 'right' | callable(ctx) -> str
+        self.sheriff_transfer = "tear"   # int | 'tear' | callable(ctx, candidates) -> int|None
 
     def _pick(self, spec, ctx, candidates, *extra):
         if callable(spec):
             return spec(ctx, candidates, *extra)
         return spec
 
-    def wolf_chat(self, ctx, candidates):
+    def wolf_chat(self, ctx, candidates, nominee=None):
         spec = self.wolf_target
         if spec is not None:
             t = self._pick(spec, ctx, candidates)
+        elif nominee is not None and nominee in candidates:
+            # 未显式指定目标时，脚本队友默认同意人类狼人的指刀
+            t = nominee
         else:
             # 默认不刀自己人（自刀需要测试显式指定）
             mates = {m["seat"] for m in ctx.get("teammates") or []} | {ctx["me"]["seat"]}
@@ -49,6 +59,8 @@ class ScriptedAI(LocalAI):
             t = pool[0] if pool else candidates[0]
         if t not in candidates:
             t = candidates[0]
+        if nominee is not None and t == nominee:
+            return {"target": t, "line": f"我同意刀 {t} 号，就按你的指刀来。"}
         return {"target": t, "line": f"我建议刀 {t} 号。"}
 
     def decide_wolf_kill(self, ctx, candidates):
@@ -84,6 +96,44 @@ class ScriptedAI(LocalAI):
         v = self._pick(spec, ctx, candidates)
         return {"vote": v if v in candidates else None, "reason": "脚本"}
 
+    def decide_sheriff_signup(self, ctx):
+        seat = ctx["me"]["seat"]
+        spec = self.sheriff_signup.get(seat, False)
+        return bool(spec(ctx) if callable(spec) else spec)
+
+    def decide_sheriff_withdraw(self, ctx):
+        seat = ctx["me"]["seat"]
+        spec = self.sheriff_withdraw.get(seat, False)
+        return bool(spec(ctx) if callable(spec) else spec)
+
+    def decide_sheriff_vote(self, ctx, candidates):
+        seat = ctx["me"]["seat"]
+        spec = self.sheriff_vote.get(seat)
+        if spec == "abstain":
+            return {"vote": None, "reason": "脚本"}
+        if spec is None:
+            v = candidates[0] if candidates else None
+        elif callable(spec):
+            v = spec(ctx, candidates)
+        else:
+            v = spec
+        return {"vote": v if v in candidates else None, "reason": "脚本"}
+
+    def choose_sheriff_order(self, ctx):
+        spec = self.sheriff_order
+        if callable(spec):
+            spec = spec(ctx)
+        return spec if spec in ("left", "right") else "left"
+
+    def choose_sheriff_transfer(self, ctx, candidates):
+        spec = self.sheriff_transfer
+        if callable(spec):
+            spec = spec(ctx, candidates)
+        if spec in (None, "tear"):
+            return {"target": None, "reason": "撕毁警徽"}
+        t = spec if spec in candidates else (candidates[0] if candidates else None)
+        return {"target": t, "reason": "脚本"}
+
     def decide_guard(self, ctx, candidates, last=None):
         spec = self.guard_target
         if spec is None:
@@ -108,7 +158,8 @@ class ScriptedAI(LocalAI):
         return {"target": target, "words": self.hunter.get("words", "我是猎人。")}
 
     def vote_vip(self, ctx, candidates):
-        """赛后 VIP 评选：默认把票投给座位号最小的候选人（测试可用 vip_votes 精确指定）。"""
+        """赛后评选：默认 VIP 投座位号最小的候选人、背锅侠投座位号最大的候选人（≠VIP）。
+        测试可用 vip_votes / scapegoat_votes 精确指定。"""
         seat = ctx["me"]["seat"]
         spec = self.vip_votes.get(seat)
         if callable(spec):
@@ -119,7 +170,17 @@ class ScriptedAI(LocalAI):
             t = candidates[0] if candidates else None
         if t not in candidates:
             t = candidates[0] if candidates else None
-        return {"target": t, "reason": f"脚本：投给 {t} 号"}
+        sg_spec = self.scapegoat_votes.get(seat)
+        if callable(sg_spec):
+            sc = sg_spec(ctx, candidates)
+        elif sg_spec is not None:
+            sc = sg_spec
+        else:
+            sc = next((c for c in reversed(candidates) if c != t), None)
+        if sc not in candidates or sc == t:
+            sc = next((c for c in reversed(candidates) if c != t), None)
+        return {"target": t, "reason": f"脚本：投给 {t} 号",
+                "scapegoat": sc, "scapegoat_reason": f"脚本：背锅给 {sc} 号"}
 
 
 def make_game(roles: list[str], human_seat: int = 9, human_role: str | None = None,
@@ -181,6 +242,21 @@ def auto_action(game: Game) -> dict:
     if t == "guard":
         r = ai.decide_guard(ctx, need["candidates"], need.get("last"))
         return {"target": r["target"]}
+    if t == "sheriff_signup":
+        return {"run": bool(ai.decide_sheriff_signup(ctx))}
+    if t == "sheriff_withdraw":
+        return {"withdraw": bool(ai.decide_sheriff_withdraw(ctx))}
+    if t == "sheriff_vote":
+        r = ai.decide_sheriff_vote(ctx, need["candidates"])
+        v = r.get("vote")
+        if v is None and not need.get("allow_abstain"):
+            v = need["candidates"][0]
+        return {"target": v}
+    if t == "sheriff_order":
+        return {"dir": ai.choose_sheriff_order(ctx)}
+    if t == "sheriff_transfer":
+        r = ai.choose_sheriff_transfer(ctx, need["candidates"])
+        return {"target": r.get("target")}
     raise ValueError(f"未知 need: {t}")
 
 

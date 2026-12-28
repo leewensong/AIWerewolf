@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 import tempfile
@@ -28,7 +29,13 @@ def make_action(need: dict, step: int = 0) -> dict:
     t = need["type"]
     if t == "wolf_kill":
         sug = need.get("suggestions") or {}
-        target = max(set(sug.values()), key=list(sug.values()).count) if sug else need["candidates"][0]
+        if sug:
+            target = max(set(sug.values()), key=list(sug.values()).count)
+        else:
+            # 指刀阶段：优先选一个非狼队友、也不是自己的目标（避免测试里自刀）
+            mates = set(need.get("mates") or []) | {need.get("seat")}
+            pool = [c for c in need["candidates"] if c not in mates] or need["candidates"]
+            target = pool[step % len(pool)]
         return {"target": target}
     if t == "witch":
         if need.get("can_save") and need.get("victim") is not None:
@@ -44,6 +51,21 @@ def make_action(need: dict, step: int = 0) -> dict:
         return {"text": f"我是 {need.get('seat')} 号，我的判断是：先听完整轮发言，再结合票型谨慎投票。{step}"}
     if t == "vote":
         return {"target": need["candidates"][step % len(need["candidates"])]}
+    if t == "sheriff_signup":
+        return {"run": True}                      # 人类上警
+    if t == "sheriff_withdraw":
+        return {"withdraw": False}                # 坚持竞选
+    if t == "sheriff_vote":
+        if need.get("allow_abstain"):
+            return {"target": None}               # 首轮可弃票
+        return {"target": need["candidates"][step % len(need["candidates"])]}
+    if t == "sheriff_order":
+        return {"dir": "left" if step % 2 == 0 else "right"}
+    if t == "sheriff_transfer":
+        cands = need.get("candidates") or []
+        if step % 2 == 0 and cands:
+            return {"target": cands[0]}
+        return {"target": None}                   # 撕毁警徽
     if t == "hunter_shoot":
         if step % 2 == 0 and need.get("candidates"):
             return {"target": need["candidates"][0], "words": f"我是{need.get('role_name', '猎人')}，带走我怀疑的人。"}
@@ -134,10 +156,17 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(sum(s["count"] for s in roles.values()), 9)
         # 多版型列表
         self.assertEqual(meta["default_board"], "9p_yunvlie")
-        self.assertEqual(len(meta["boards"]), 5)
+        self.assertEqual(len(meta["boards"]), 10)
         ids = [b["id"] for b in meta["boards"]]
         self.assertEqual(ids[0], "9p_yunvlie")
         self.assertIn("12p_langwang_shouwei", ids)
+        jz = [b for b in meta["boards"] if b.get("sheriff")]
+        self.assertEqual(len(jz), 5)
+        self.assertEqual({b["id"] for b in jz},
+                         {"9p_yunvlie_jz", "10p_yunvlie_jz", "12p_yunvliebai_jz",
+                          "12p_yunvlieshou_jz", "12p_langwang_shouwei_jz"})
+        self.assertFalse(any(b.get("sheriff") for b in meta["boards"] if b["id"] in (
+            "9p_yunvlie", "10p_yunvlie", "12p_yunvlieshou", "12p_yunvliebai", "12p_langwang_shouwei")))
         for b in meta["boards"]:
             for key in ("id", "name", "subtitle", "eyebrow", "players", "chips", "seats", "rules_text"):
                 self.assertIn(key, b)
@@ -290,44 +319,87 @@ class ApiTestCase(AioHTTPTestCase):
         r = await self.client.post(f"/api/game/{sid}/action", json={"version": final["version"]})
         self.assertEqual(r.status, 409)
 
-        # ---------------- 赛后「本局 VIP」评选 ----------------
+        # ---------------- 赛后评选：「本局 VIP」+「本局背锅侠」 ----------------
+        # 对局一结束 AI 就在后台同时投票；voting 视图带 voted/total/human_voted 进度，但不泄漏具体票型
         self.assertEqual(final["vip"]["status"], "voting")
+        self.assertEqual(final["vip"]["total"], 9)
+        self.assertGreaterEqual(final["vip"]["voted"], 0)
+        self.assertLessEqual(final["vip"]["voted"], 8)
+        self.assertIs(final["vip"]["human_voted"], False)
+        self.assertNotIn("votes", final["vip"])
+        self.assertNotIn("tally", final["vip"])
         vip_cands = [c["seat"] for c in final["vip"]["candidates"]]
         self.assertEqual(len(vip_cands), 9 - 1)
         human_seat = final["human"]["seat"]
         self.assertNotIn(human_seat, vip_cands)
-        # 非法目标（自己 / 不存在的座位）→ 400，状态不变
+        # 非法目标（自己 / 不存在的座位 / 缺背锅侠 / 背锅侠非法 / 两票同人）→ 400，状态不变
         for bad in (human_seat, 999, None):
-            r = await self.client.post(f"/api/game/{sid}/vip-vote", json={"target": bad})
+            r = await self.client.post(f"/api/game/{sid}/vip-vote",
+                                       json={"target": bad, "scapegoat": vip_cands[1]})
             self.assertEqual(r.status, 400, f"bad={bad}")
+        for body_bad in (
+            {"target": vip_cands[0]},                                                # 缺背锅侠
+            {"target": vip_cands[0], "scapegoat": human_seat},                       # 背锅侠投自己
+            {"target": vip_cands[0], "scapegoat": 999},                              # 不存在的座位
+            {"target": vip_cands[0], "scapegoat": vip_cands[0]},                     # 同一人
+        ):
+            r = await self.client.post(f"/api/game/{sid}/vip-vote", json=body_bad)
+            self.assertEqual(r.status, 400, f"body={body_bad}")
         r = await self.client.get(f"/api/game/{sid}/state")
-        self.assertEqual((await r.json())["state"]["vip"]["status"], "voting")
-        # 正常投票 → 200，票数 = 人数，winners 非空
-        r = await self.client.post(f"/api/game/{sid}/vip-vote", json={"target": vip_cands[0]})
+        st_voting = (await r.json())["state"]["vip"]
+        self.assertEqual(st_voting["status"], "voting")
+        self.assertNotIn("votes", st_voting)                      # 人类未投票前不公布任何人的票型
+        self.assertIs(st_voting["human_voted"], False)
+        # 正常投票 → 200（AI 若已后台投完则立即 done；未投完则先返回 voting + human_voted=True，不阻塞）
+        r = await self.client.post(f"/api/game/{sid}/vip-vote",
+                                   json={"target": vip_cands[0], "scapegoat": vip_cands[1]})
         self.assertEqual(r.status, 200)
         vd = await r.json()
         self.assertEqual(vd["sid"], sid)
         vip = vd["state"]["vip"]
+        if vip["status"] != "done":
+            self.assertEqual(vip["status"], "voting")
+            self.assertIs(vip["human_voted"], True)
+            self.assertGreaterEqual(vip["voted"], 1)
+            self.assertEqual(vip["total"], 9)
+            self.assertNotIn("votes", vip)
+            for _ in range(150):                                  # 轮到后台最后一张 AI 票落定 → 自动结算
+                await asyncio.sleep(0.04)
+                r = await self.client.get(f"/api/game/{sid}/state")
+                vip = (await r.json())["state"]["vip"]
+                if vip["status"] == "done":
+                    break
         self.assertEqual(vip["status"], "done")
         self.assertEqual(len(vip["votes"]), 9)
         self.assertTrue(vip["winners"])
+        self.assertTrue(vip["scapegoat_winners"])
         self.assertEqual(sum(t["votes"] for t in vip["tally"]), 9)
+        self.assertEqual(sum(t["votes"] for t in vip["scapegoat_tally"]), 9)
         by_seat = {x["seat"]: x for x in vip["votes"]}
         self.assertTrue(by_seat[human_seat]["human"])
         self.assertEqual(by_seat[human_seat]["target"], vip_cands[0])
+        self.assertEqual(by_seat[human_seat]["scapegoat"], vip_cands[1])
+        seat_names = {s["seat"]: s["name"] for s in final["seats"]}
+        self.assertEqual(by_seat[human_seat]["scapegoat_name"], seat_names[vip_cands[1]])
         for s, x in by_seat.items():
             self.assertNotEqual(x["target"], s)
+            self.assertNotEqual(x["scapegoat"], s)
+            self.assertNotEqual(x["target"], x["scapegoat"])
+            self.assertTrue(x["scapegoat_reason"])
         self.assertTrue(vip["text"].startswith("本局 VIP"))
+        self.assertTrue(vip["scapegoat_text"].startswith("本局背锅侠"))
         # 再投 → 409（带最新 state）
-        r = await self.client.post(f"/api/game/{sid}/vip-vote", json={"target": vip_cands[1]})
+        r = await self.client.post(f"/api/game/{sid}/vip-vote",
+                                   json={"target": vip_cands[1], "scapegoat": vip_cands[0]})
         self.assertEqual(r.status, 409)
         body = await r.json()
         self.assertEqual(body["code"], "conflict")
         self.assertEqual(body["state"]["vip"]["status"], "done")
-        # 落盘恢复后 VIP 结果保持
+        # 落盘恢复后 VIP / 背锅侠结果保持
         self.client.app["store"].games.clear()
         r = await self.client.get(f"/api/game/{sid}/state")
         self.assertEqual((await r.json())["state"]["vip"]["text"], vip["text"])
+        self.assertEqual((await r.json())["state"]["vip"]["scapegoat_text"], vip["scapegoat_text"])
 
         # state 接口与最终视图一致；清掉内存缓存后从磁盘恢复一致
         r = await self.client.get(f"/api/game/{sid}/state")
@@ -570,7 +642,7 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(ds["model"], "deepseek-v4.1-flash:1214-cloud")
         self.assertTrue(ds["default"])
         self.assertIn("1214", ds["name"])
-        self.assertIn("Medium", ds["desc"])
+        self.assertIn("High", ds["desc"])
         self.assertFalse(meta["asr_enabled"])
         # 选择 DeepSeek 引擎开局
         r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "engine": "deepseek"})
@@ -580,11 +652,11 @@ class ApiTestCase(AioHTTPTestCase):
         sid = data["sid"]
         r = await self.client.get(f"/api/game/{sid}/state")
         self.assertEqual((await r.json())["state"]["engine"], "deepseek")
-        # 未结束不能进行 VIP 评选 → 400
-        r = await self.client.post(f"/api/game/{sid}/vip-vote", json={"target": 1})
+        # 未结束不能进行赛后评选 → 400
+        r = await self.client.post(f"/api/game/{sid}/vip-vote", json={"target": 1, "scapegoat": 2})
         self.assertEqual(r.status, 400)
         self.assertIn("结束", (await r.json())["error"])
-        # 缺省引擎（不传 engine）= deepseek（1214 · thinking medium 默认）
+        # 缺省引擎（不传 engine）= deepseek（1214 · thinking high 默认）
         r = await self.client.post("/api/game/new", json={"avatar": "linzhixia"})
         self.assertEqual(r.status, 200)
         self.assertEqual((await r.json())["state"]["engine"], "deepseek")
@@ -594,18 +666,18 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertIn("引擎", (await r.json())["error"])
 
     async def test_08b_thinking_level_option(self):
-        """思考强度档位：meta 暴露选项、默认 max；/api/game/new 可指定并绑定到对局；非法值 400。"""
+        """思考强度档位：meta 暴露选项、默认 high；/api/game/new 可指定并绑定到对局；非法值 400。"""
         r = await self.client.get("/api/meta")
         meta = await r.json()
         self.assertEqual([x["id"] for x in meta["thinking_options"]], ["max", "high", "medium", "low"])
-        self.assertEqual(meta["default_thinking"], "medium")
-        self.assertEqual(next(x for x in meta["thinking_options"] if x["id"] == "medium")["desc"][:2], "默认")
+        self.assertEqual(meta["default_thinking"], "high")
+        self.assertEqual(next(x for x in meta["thinking_options"] if x["id"] == "high")["desc"][:2], "默认")
         self.assertTrue(next(x for x in meta["llms"] if x["id"] == "deepseek")["thinking"])
         self.assertFalse(next(x for x in meta["llms"] if x["id"] == "qwen")["thinking"])
-        # 缺省 → medium（中）
+        # 缺省 → high（高）
         r = await self.client.post("/api/game/new", json={"avatar": "linzhixia"})
         self.assertEqual(r.status, 200)
-        self.assertEqual((await r.json())["state"]["thinking"], "medium")
+        self.assertEqual((await r.json())["state"]["thinking"], "high")
         # 显式 max 仍可选
         r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "thinking": "max"})
         self.assertEqual(r.status, 200)
@@ -638,10 +710,16 @@ class ApiTestCase(AioHTTPTestCase):
         js = await (await self.client.get("/static/app.js")).text()
         for needle in ("api/asr", "btn-mic", "speakDraft", "draft-input", "renderLlmRow", "eventBusyLabel",
                        "vip-vote", "renderVip", "submitVipVote", "renderThinkRow", "selectedThinking",
-                       "explodeNow", "can_explode", "playEpoch", "handleExplode", "api/game/${sid}/explode"):
+                       "explodeNow", "can_explode", "playEpoch", "handleExplode", "api/game/${sid}/explode",
+                       "vipResultCard", "scapegoatPick", "data-scapegoat", 'data-kind="scapegoat"',
+                       "vipProgressHtml", "vip-progress", "ensureVipWatch", "stopVipWatch", "vip-waiting",
+                       "human_voted", "isNominate", "指刀 · 提交给队友", "你指刀", "默认按你的指刀"):
             self.assertIn(needle, js)
         css = await (await self.client.get("/static/style.css")).text()
         self.assertIn(".end-vip", css)
+        self.assertIn(".vip-card.scapegoat", css)
+        self.assertIn(".vip-progress-row", css)
+        self.assertIn(".spinner.tiny", css)
         self.assertIn(".think-pill", css)
         self.assertIn(".icon-btn.danger", css)
 
@@ -754,6 +832,347 @@ class ApiTestCase(AioHTTPTestCase):
         # 未知对局 → 404
         r = await self.client.post("/api/game/0000000000000000/explode", json={})
         self.assertEqual(r.status, 404)
+
+    # ------------------------------------------------------------------ ASR 术语校准
+    async def test_11_asr_calibration_api(self):
+        """POST /api/asr：假 ASR worker → 词典快路径 / LLM 语境校准（带 sid 上下文）/ 失败回退，
+        以及 /api/health 暴露 asr_calibrate、v1/v2 前端的校准提示钩子。"""
+        from aiohttp import web
+        from test_asr_fix import FakeClient
+        from engine.llm import LLMError
+
+        asr_text = "七号是我读的，他救的五号是饮水"
+        dict_text = "七号是我读的，他救的五号是银水"                 # 词典快路径结果（饮水→银水）
+        llm_text = "七号是我毒的，他救的五号是银水"                  # LLM 语境纠错结果（读→毒 + 银水）
+        seen_bodies = []
+
+        async def fake_asr(request):
+            seen_bodies.append(len(await request.read()))
+            return web.json_response({"text": asr_text, "duration": 3.4})
+
+        fake = web.Application()
+        fake.router.add_post("/asr", fake_asr)
+        runner = web.AppRunner(fake)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]  # noqa: SLF001
+
+        app = self.client.app
+        app["asr"].enabled = True      # 默认不启 worker（避免测试拉起子进程）；这里只把「就绪」标志指向假 worker
+        app["asr"].port = port
+        cal = app["asr_calibrator"]
+        try:
+            cal.enabled = True
+            cal.clients = []           # 无 LLM：词典快路径
+            cal.stats.update({"calls": 0, "llm_hits": 0, "dict_hits": 0, "unchanged": 0, "llm_failures": 0})
+
+            # 1) 词典快路径（无 LLM）：饮水→银水
+            r = await self.client.post("/api/asr", data=b"\x01\x00" * 5000)
+            self.assertEqual(r.status, 200, await r.text())
+            d = await r.json()
+            self.assertEqual(d["raw"], asr_text)
+            self.assertEqual(d["text"], dict_text)
+            self.assertTrue(d["changed"])
+            self.assertEqual(d["source"], "dict")
+            self.assertIsNone(d["engine"])
+            self.assertEqual(d["duration"], 3.4)
+            self.assertIsInstance(d["elapsed_ms"], int)
+            joined = "|".join(f["from"] + "→" + f["to"] for f in d["fixes"])
+            self.assertIn("银水", joined)
+            self.assertEqual(seen_bodies[-1], 10000)      # PCM 原样转发给 ASR worker
+
+            # 2) LLM 校准 + 对局上下文（sid）：语境纠错（读→毒）结果直接作为 text 返回
+            r = await self.client.post("/api/game/new", json={"avatar": "linzhixia"})
+            sid = (await r.json())["sid"]
+            fake_llm = FakeClient(reply=llm_text)
+            cal.clients = [("fake", fake_llm)]
+            r = await self.client.post(f"/api/asr?sid={sid}", data=b"\x01\x00" * 5000)
+            self.assertEqual(r.status, 200, await r.text())
+            d = await r.json()
+            self.assertEqual(d["text"], llm_text)
+            self.assertEqual(d["raw"], asr_text)
+            self.assertEqual(d["source"], "llm")
+            self.assertEqual(d["engine"], "fake")
+            self.assertTrue(d["changed"])
+            joined = "|".join(f["from"] + "→" + f["to"] for f in d["fixes"])
+            self.assertIn("毒", joined)
+            self.assertIn("银水", joined)
+            user_msg = fake_llm.calls[-1]["messages"][-1]["content"]
+            self.assertIn("对局信息", user_msg)
+            self.assertIn("预女猎", user_msg)              # 板子名
+            self.assertIn("存活：", user_msg)              # 存活座位
+            self.assertIn(dict_text, user_msg)             # 发给 LLM 的是词典预修过的文本
+            self.assertEqual(fake_llm.calls[-1]["temperature"], 0.0)
+
+            # 3) 不带 sid / 未知 sid / 非法 sid：不带对局上下文，其余照常
+            for url in ("/api/asr", "/api/asr?sid=0000000000000000", "/api/asr?sid=../evil"):
+                r = await self.client.post(url, data=b"\x01\x00" * 5000)
+                self.assertEqual(r.status, 200, url)
+                user_msg = fake_llm.calls[-1]["messages"][-1]["content"]
+                self.assertNotIn("对局信息", user_msg, url)
+                self.assertTrue(user_msg.endswith(dict_text), url)
+
+            # 4) LLM 失败 → 自动回退词典结果（仍是 200，不阻塞识别）
+            cal.clients = [("fake", FakeClient(exc=LLMError("LLM 请求失败: timed out")))]
+            r = await self.client.post("/api/asr", data=b"\x01\x00" * 5000)
+            self.assertEqual(r.status, 200)
+            d = await r.json()
+            self.assertEqual(d["text"], dict_text)
+            self.assertEqual(d["source"], "dict")
+            self.assertEqual(cal.stats["llm_failures"], 1)
+
+            # 5) 总开关关闭 → 原样返回 ASR 文本
+            cal.enabled = False
+            r = await self.client.post("/api/asr", data=b"\x01\x00" * 5000)
+            d = await r.json()
+            self.assertEqual(d["text"], asr_text)
+            self.assertEqual(d["raw"], asr_text)
+            self.assertFalse(d["changed"])
+            self.assertEqual(d["source"], "none")
+            self.assertEqual(d["fixes"], [])
+            cal.enabled = True
+            cal.clients = []
+
+            # 6) /api/health 暴露校准状态（引擎链 + 统计）
+            app.pop("_health_cache", None)
+            h = await (await self.client.get("/api/health")).json()
+            self.assertIn("asr_calibrate", h)
+            self.assertIn("enabled", h["asr_calibrate"])
+            self.assertIn("engines", h["asr_calibrate"])
+            self.assertIn("llm_hits", h["asr_calibrate"])
+            self.assertEqual(h["asr_calibrate"]["calls"], 6)   # 1 词典 + 1 LLM(sid) + 3 无 sid + 1 失败回退；关闭时不计
+
+            # 7) v1 / v2 前端校准提示钩子
+            js1 = await (await self.client.get("/static/app.js")).text()
+            for needle in ("asrFixText", "api/asr${sid ? `?sid=", "已校准："):
+                self.assertIn(needle, js1)
+            v2_html = await (await self.client.get("/v2/")).text()
+            self.assertIn('id="transcript-fix"', v2_html)
+            js2 = await (await self.client.get("/v2/app.js")).text()
+            for needle in ("asrFixText", "transcript-fix", "已按狼人杀术语校准", "/asr${sid ? `?sid="):
+                self.assertIn(needle, js2)
+            css2 = await (await self.client.get("/v2/style.css")).text()
+            self.assertIn(".face-transcript p.transcript-fix", css2)
+        finally:
+            await runner.cleanup()
+
+    # ------------------------------------------------------------------ 轻量数字人（face_mode=lite）
+    async def test_12_face_mode_lite(self):
+        """轻量版：不拉起 LivePortrait worker，health 直接 ready，/rf/game-lite.js 与 assets/lite-faces/<id>.json 可访问。"""
+        from workers.manager import FaceWorker
+        self.assertEqual(FaceWorker().mode, "standard")
+        self.assertEqual(FaceWorker(enabled=False).mode, "off")
+        w = FaceWorker(mode="lite")
+        self.assertTrue(w.enabled)
+        self.assertFalse(w.needs_worker)
+        w.start()
+        self.assertIsNone(w.proc)
+        st = w.status()
+        self.assertEqual((st["mode"], st["enabled"], st["ready"], st["alive"]), ("lite", True, True, False))
+
+        from aiohttp.test_utils import TestClient, TestServer
+        app2 = srv.build_app(llm_client=None, tts_enabled=False, face_enabled=True, face_mode="lite")
+        async with TestClient(TestServer(app2)) as client2:
+            h = await (await client2.get("/api/health")).json()
+            f = h["face"]
+            self.assertEqual(f["mode"], "lite")
+            self.assertTrue(f["enabled"])
+            self.assertTrue(f["ready"])
+            self.assertFalse(f["alive"])
+            self.assertIsNone(f["port"])
+            self.assertIsNone(app2["face"].proc)
+
+            # 浏览器包：ESM，导出 createGameLite / supportsLite，不带 Three.js 立体渲染
+            r = await client2.get("/rf/game-lite.js")
+            self.assertEqual(r.status, 200)
+            self.assertIn("javascript", r.headers["Content-Type"])
+            js = await r.text()
+            for needle in ("createGameLite", "supportsLite"):
+                self.assertIn(needle, js)
+            self.assertNotIn("WebGLRenderer", js)
+            # 12 位角色的轻量素材都随仓库交付（按需加载，单个 ~160–200KB）
+            for cid in ("akai", "chenshi", "guqing", "haitang", "laomu", "laoqian", "linzhixia",
+                        "shenwan", "suhe", "tangtang", "xiaobei", "zhouyu"):
+                r = await client2.get(f"/assets/lite-faces/{cid}.json")
+                self.assertEqual(r.status, 200, cid)
+            body = await r.json()
+            self.assertEqual((body["width"], body["height"]), (512, 512))
+            for key in ("image", "regions", "face"):
+                self.assertIn(key, body)
+            self.assertEqual(set(body["regions"]), {"mouth", "left", "right"})
+
+            # 轻量版没有本地 face worker：/preview 返回 503（lite 前端不会调用）
+            r = await client2.get("/preview?person=linzhixia")
+            self.assertEqual(r.status, 503)
+
+            # V2 前端：动态加载 ../rf/game-lite.js + 相对路径素材，且轻量模式下不取 2d 上下文
+            js2 = await (await client2.get("/v2/app.js")).text()
+            for needle in ("const LITE_MODULE_URL = '../rf/game-lite.js'", "assets/lite-faces/",
+                           "createGameLite", "canDrag: () => this.mode !== 'lite'", "face.mode === 'standard'"):
+                self.assertIn(needle, js2)
+            self.assertIn("canDrag", await (await client2.get("/v2/faceacting.js")).text())
+
+            # V1 前端（/）：同样动态加载 ../rf/game-lite.js + 相对路径素材，且轻量模式下不取 2d 上下文；
+            # 不再静态 import frames.js（lite 下连请求都不会发）
+            r = await client2.get("/")
+            html1 = await r.text()
+            self.assertEqual(r.status, 200)
+            self.assertIn('id="stage-face-hint"', html1)
+            self.assertIn("点眼睛闭眼 · 点脸微笑 · 双击回正", html1)
+            js1 = await (await client2.get("/static/app.js")).text()
+            for needle in ("const LITE_MODULE_URL = '../rf/game-lite.js'", "assets/lite-faces/",
+                           "createGameLite", "canDrag: () => false", "face.mode === 'standard'",
+                           "if (this.person === char) { this.refreshPreview(); return; }"):
+                self.assertIn(needle, js1)
+            self.assertNotIn("import { portrait } from '../rf/frames.js'", js1)
+            self.assertIn("await face.ready", js1)
+            r = await client2.get("/static/v2/faceacting.js")
+            self.assertEqual(r.status, 200)
+            self.assertIn("bindFaceGestures", await r.text())
+            css1 = await (await client2.get("/static/style.css")).text()
+            self.assertIn(".stage-frame.lite-face #stage-face", css1)
+            self.assertIn(".stage-face-hint", css1)
+            meta1 = await (await client2.get("/api/meta")).json()
+            face_css = await (await client2.get("/static/style.css")).text()
+            self.assertIn("#stage-face", face_css)
+            self.assertEqual(len(meta1["characters"]), 12)
+
+
+
+    async def test_13_sheriff_api(self):
+        """带警长版型 API：meta 暴露 sheriff；/api/game/new 可选 *_jz；整局自动推进走过警长竞选并出复盘。"""
+        # 前端静态钩子：v1 / v2 都有警长竞选 need 处理
+        js1 = await (await self.client.get("/static/app.js")).text()
+        for needle in ("sheriff_signup", "sheriff_withdraw", "sheriff_vote", "sheriff_order",
+                       "sheriff_transfer", "renderSheriffSignupNeed", "renderSheriffTransferNeed",
+                       "handleSheriffElected", "is-sheriff", "seat-sheriff"):
+            self.assertIn(needle, js1)
+        js2 = await (await self.client.get("/v2/app.js")).text()
+        for needle in ("sheriff_signup", "sheriff_withdraw", "sheriff_vote", "sheriff_order",
+                       "sheriff_transfer", "renderSheriffSignupNeed", "renderSheriffTransferNeed",
+                       "handleSheriffElected", "is-sheriff", "seat-sheriff"):
+            self.assertIn(needle, js2)
+        css1 = await (await self.client.get("/static/style.css")).text()
+        self.assertIn(".seat.is-sheriff .seat-sheriff", css1)
+        css2 = await (await self.client.get("/v2/style.css")).text()
+        self.assertIn(".seat.is-sheriff .seat-sheriff", css2)
+
+        # 开局：带警长 9 人板
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "board": "9p_yunvlie_jz"})
+        self.assertEqual(r.status, 200, await r.text())
+        data = await r.json()
+        st = data["state"]
+        self.assertTrue(st["board_info"].get("sheriff"))
+        self.assertTrue(st["sheriff"]["enabled"])
+        self.assertEqual(st["sheriff"]["status"], "none")
+        self.assertEqual(len(st["seats"]), 9)
+
+        sid = data["sid"]
+        cur = data
+        steps = 0
+        kinds = set()
+        types = set()
+        saw_sheriff_phase = False
+        while not cur["state"]["finished"]:
+            steps += 1
+            self.assertLess(steps, 900)
+            need = cur["need"]
+            if need is None:
+                r = await self.client.post(f"/api/game/{sid}/advance", json={})
+            else:
+                types.add(need["type"])
+                if need["type"] == "speak":
+                    kinds.add(need.get("kind"))
+                if need["type"].startswith("sheriff_"):
+                    saw_sheriff_phase = True
+                    st = cur["state"]
+                    self.assertIn(st["sheriff"]["status"], ("pending", "elected", "lost"))
+                    self.assertIn("警长", st["phase_label"])
+                r = await self.client.post(f"/api/game/{sid}/action",
+                                           json={"version": cur["state"]["version"], **make_action(need, steps)})
+            self.assertEqual(r.status, 200, f"step {steps}: {await r.text()}")
+            cur = await r.json()
+        self.assertTrue(saw_sheriff_phase)
+        self.assertIn("sheriff_signup", types)
+        self.assertIn("sheriff", kinds)
+        final = cur["state"]
+        self.assertTrue(final["finished"])
+        self.assertIsNotNone(final["review"])
+        # 复盘：第 1 天有警长条目（上警 / 当选 / 警徽流失 三者至少其一）
+        day_items = [it for rr in final["review"]["rounds"] for b in rr["blocks"]
+                     if b["kind"] == "day" for it in b["items"]]
+        texts = [it["text"] for it in day_items]
+        self.assertTrue(any(("上警" in x) or ("警长" in x) or ("警徽流失" in x) for x in texts), texts)
+        # 局后 /state 也带 sheriff 字段
+        sj = await (await self.client.get(f"/api/game/{sid}/state")).json()
+        self.assertIn("sheriff", sj["state"])
+        self.assertTrue(sj["state"]["sheriff"]["enabled"])
+        # 无警长板不受影响
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "board": "9p_yunvlie"})
+        d2 = await r.json()
+        self.assertFalse(d2["state"]["sheriff"]["enabled"])
+        self.assertEqual(d2["state"]["sheriff"]["status"], "disabled")
+
+    async def test_14_sheriff_need_payloads(self):
+        """警长竞选 need 的字段结构（前端依赖）：上警 / 发言 kind=sheriff / 投票 / 选顺序 / 移交警徽。"""
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "board": "9p_yunvlie_jz"})
+        data = await r.json()
+        sid = data["sid"]
+        store = self.client.app["store"]
+        game = store.games[sid]
+        cur = data
+        steps = 0
+        while cur["need"] is None or cur["need"]["type"] != "sheriff_signup":
+            steps += 1
+            self.assertLess(steps, 120)
+            st = cur["state"]
+            if cur["need"] is None:
+                r = await self.client.post(f"/api/game/{sid}/advance", json={})
+            else:
+                r = await self.client.post(f"/api/game/{sid}/action",
+                                           json={"version": st["version"], **make_action(cur["need"], steps)})
+            self.assertEqual(r.status, 200, await r.text())
+            cur = await r.json()
+        need = cur["need"]
+        self.assertEqual(need["seat"], game.s["human_seat"])
+        self.assertIn("prompt", need)
+        self.assertEqual(cur["state"]["sheriff"]["status"], "pending")
+        # 人类上警 → 若其他人也上警，会在警上发言时轮到人类（或直接自动当选 / 进入投票）
+        r = await self.client.post(f"/api/game/{sid}/action",
+                                   json={"version": cur["state"]["version"], "run": True})
+        self.assertEqual(r.status, 200, await r.text())
+        cur = await r.json()
+        # 切片推进：需要时继续 /advance 直到再次出现人类 need
+        guard = 0
+        while cur["need"] is None and not cur["state"]["finished"]:
+            guard += 1
+            self.assertLess(guard, 120)
+            r = await self.client.post(f"/api/game/{sid}/advance", json={})
+            self.assertEqual(r.status, 200, await r.text())
+            cur = await r.json()
+        need = cur["need"]
+        self.assertIsNotNone(need)
+        # 走完人类全部参与阶段：记录见到的 need 字段
+        seen = {}
+        steps = 0
+        while cur["need"] is not None and steps < 120:
+            steps += 1
+            need = cur["need"]
+            seen.setdefault(need["type"], need)
+            r = await self.client.post(f"/api/game/{sid}/action",
+                                       json={"version": cur["state"]["version"], **make_action(need, steps)})
+            self.assertEqual(r.status, 200, await r.text())
+            cur = await r.json()
+        if "sheriff_withdraw" in seen:
+            self.assertIn("withdraw", seen["sheriff_withdraw"]["prompt"] + str(seen["sheriff_withdraw"].get("desc", "")) + "是否退水")
+        if "speak" in seen and seen["speak"].get("kind") == "sheriff":
+            self.assertEqual(seen["speak"]["kind"], "sheriff")
+        self.assertTrue(seen, "未见到任何警长竞选 need")
+        # 错误：在 sheriff_signup 之前提交非法动作 → 409/400（当前不需要操作）
+        r = await self.client.post(f"/api/game/{sid}/action",
+                                   json={"version": cur["state"]["version"], "run": True})
+        self.assertIn(r.status, (400, 409))
 
 
 if __name__ == "__main__":

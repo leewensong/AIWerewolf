@@ -72,6 +72,10 @@
         <div class="top-actions">
           <button class="rbtn danger" id="btn-explode" type="button" hidden title="狼人自爆：亮明身份出局，当天剩余发言与投票终止，直接进入黑夜">💥 自爆</button>
           <button class="rbtn icon" id="btn-sound-t" type="button" title="声音">🔊</button>
+          <label class="vol-ctl" title="音量（发言与旁白）">
+            <input type="range" data-volume min="0" max="100" step="1" value="100" aria-label="音量">
+            <output data-volume-value>100%</output>
+          </label>
           <button class="rbtn icon" id="btn-log" type="button" title="对局记录">📜</button>
           <button class="rbtn" id="btn-leave" type="button">退出</button>
         </div>
@@ -114,6 +118,10 @@
           <button class="rbtn" id="btn-skip-f" type="button" hidden>跳过 ⏭</button>
           <button class="rbtn danger" id="btn-explode-f" type="button" hidden title="狼人自爆">💥 自爆</button>
           <button class="rbtn icon" id="btn-sound-f" type="button" title="声音">🔊</button>
+          <label class="vol-ctl" title="音量（发言与旁白）">
+            <input type="range" data-volume min="0" max="100" step="1" value="100" aria-label="音量">
+            <output data-volume-value>100%</output>
+          </label>
           <button class="rbtn icon" id="btn-log-f" type="button" title="对局记录">📜</button>
           <button class="rbtn" id="btn-leave-f" type="button">退出</button>
         </div>
@@ -131,6 +139,7 @@
 
       <div class="face-transcript" id="face-transcript" hidden>
         <p id="transcript-text"></p>
+        <p class="transcript-fix" id="transcript-fix" hidden></p>
         <div class="ft-actions">
           <button class="glass-btn" id="btn-retry" type="button">重说</button>
           <button class="send-btn" id="btn-send-speak" type="button">发送</button>

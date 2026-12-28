@@ -79,6 +79,22 @@ img { display: block; }
 .icon-btn.danger { color: #ffb3a6; border-color: rgba(217, 97, 79, 0.55); background: rgba(60, 20, 16, 0.7); }
 .icon-btn.danger:hover { color: #ffe0d8; border-color: #ff8a75; background: rgba(120, 34, 26, 0.75); }
 .icon-btn.danger:disabled { opacity: 0.5; cursor: default; }
+.volume-ctl {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 9px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(20, 25, 39, 0.55);
+  color: var(--muted); font-size: 11.5px; white-space: nowrap;
+}
+.volume-ctl input[type="range"] {
+  width: 68px; height: 18px; margin: 0; padding: 0;
+  accent-color: var(--gold); cursor: pointer;
+}
+.volume-ctl output {
+  min-width: 30px; text-align: right; color: var(--gold-soft);
+  font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.volume-ctl input[type="range"]:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
 .eyebrow {
   margin: 0 0 6px;
   font-size: 11.5px;
@@ -317,6 +333,16 @@ img { display: block; }
 }
 .seat.is-speaking .seat-name { color: var(--gold-soft); }
 .seat.is-speaking { transform: translate(-50%, -50%) scale(1.06); }
+.seat-sheriff {
+  position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%);
+  display: none; white-space: nowrap; padding: 1px 7px; border-radius: 999px;
+  background: linear-gradient(150deg, #ffe3ab, #e8b96a); color: #3a2405;
+  font-size: 10px; font-weight: 800; box-shadow: 0 2px 8px rgba(232, 185, 106, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+.seat.is-sheriff .seat-sheriff { display: block; }
+.seat.is-sheriff .seat-portrait { box-shadow: 0 0 0 2px rgba(232, 185, 106, 0.9), 0 0 16px rgba(232, 185, 106, 0.4); }
+.role-badge.sheriff-badge { background: linear-gradient(150deg, #ffe3ab, #e8b96a); color: #3a2405; margin-left: 4px; }
 .seat.is-dead .seat-portrait img { filter: grayscale(1) brightness(0.55); }
 .seat.is-dead .seat-name, .seat.is-dead .seat-sub { opacity: 0.46; }
 .seat.is-dead .seat-dead-tag { display: grid; }
@@ -375,6 +401,20 @@ img { display: block; }
 #stage-photo { z-index: 1; }
 #stage-face { z-index: 2; }
 .frame-caption { display: none; }
+/* 轻量数字人（浏览器内 WebGL2 渲染）：整块画框接收指针事件，画布本身不接管（避免与内置 enableFaceTaps 双触发） */
+.stage-frame.lite-face { pointer-events: auto; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; }
+.stage-frame.lite-face #stage-face { pointer-events: none; }
+.stage-face-hint {
+  position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%);
+  z-index: 3; max-width: calc(100% - 14px);
+  padding: 3px 9px; border-radius: 999px;
+  background: rgba(8, 10, 18, 0.80); color: #f6ecd6;
+  border: 1px solid rgba(232, 185, 106, 0.36);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  font-size: 10.5px; line-height: 1.55; white-space: nowrap;
+  pointer-events: none; user-select: none; -webkit-user-select: none;
+  backdrop-filter: blur(6px);
+}
 .stage-meta { display: flex; align-items: center; gap: 8px; margin-top: 9px; height: 24px; }
 .stage-seat {
   font-size: 11.5px; font-weight: 700; color: #1d1405;
@@ -601,10 +641,33 @@ img { display: block; }
   .seat-portrait { width: 52px; height: 52px; }
   .seat-sub { display: none; }
 }
+@media (max-width: 1100px) {
+  .volume-ctl .volume-label { display: none; }
+}
 @media (max-width: 920px) {
   .side-panel { display: none; }
   .char-grid { grid-template-columns: repeat(3, 1fr); }
   .services { display: none; }
+  .volume-ctl { padding: 0 6px; }
+  .volume-ctl input[type="range"] { width: 48px; }
+  .volume-ctl output { display: none; }
+}
+@media (max-width: 760px) {
+  .game-topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px; padding: 8px 10px;
+    height: auto; min-height: 52px; flex: 0 0 auto;
+  }
+  .game-topbar .top-left { display: none; }
+  .game-topbar .phase-pill {
+    grid-column: 1; justify-self: start; min-width: 0; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis;
+    padding: 5px 12px; font-size: 12px;
+  }
+  .game-topbar .top-right { gap: 5px; align-items: center; min-width: 0; }
+  .game-topbar .icon-btn { padding: 5px 8px; font-size: 11.5px; white-space: nowrap; flex: none; }
+  .volume-ctl { padding: 0 5px; }
+  .volume-ctl input[type="range"] { width: 40px; }
 }
 @media (max-height: 760px) {
   .stage-frame { width: clamp(170px, 24vh, 220px); }
@@ -742,7 +805,7 @@ img { display: block; }
 .dock-wrap { flex-wrap: wrap; align-content: center; }
 
 /* ---------------------------------- 赛后 VIP 评选（结算页） ---------------------------------- */
-.end-vip { margin: 0 0 14px; text-align: left; }
+.end-vip { margin: 0 0 14px; text-align: left; display: flex; flex-direction: column; gap: 10px; }
 .end-vip[hidden] { display: none; }
 .vip-card {
   padding: 14px 16px 13px; border-radius: 16px;
@@ -769,11 +832,16 @@ img { display: block; }
 .vip-cand-name { font-size: 12.5px; font-weight: 700; color: #f0ede4; white-space: nowrap; }
 .vip-cand.picked .vip-cand-name { color: var(--gold-soft); }
 .vip-cand-role { font-size: 10.5px; color: var(--muted); }
-.vip-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 11px; }
+.vip-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 11px; }
 .vip-hint { font-size: 12.5px; color: #c3cbdb; }
 .vip-hint b { color: var(--gold-soft); }
 .vip-loading { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: #dfe5f0; }
 .vip-loading .spinner { flex: 0 0 auto; }
+.vip-progress-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 12.5px; color: #c3cbdb; }
+.vip-progress { color: #dfe5f0; font-variant-numeric: tabular-nums; }
+.vip-progress b { color: var(--gold-soft); font-weight: 700; }
+.vip-progress-total { color: var(--muted); }
+.spinner.tiny { width: 11px; height: 11px; border-width: 2px; }
 .vip-winner-line { margin-top: 6px; font-size: 15px; font-weight: 700; color: var(--gold-soft); }
 .vip-bars { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .vip-bar { display: flex; align-items: center; gap: 9px; font-size: 12.5px; color: #d6dcea; }
@@ -792,3 +860,14 @@ img { display: block; }
 .vip-voter-arrow { color: var(--muted); }
 .vip-voter-to { color: #e9edf5; white-space: nowrap; }
 .vip-voter-why { color: var(--muted); }
+
+/* 赛后评选新增「本局背锅侠」：候选/结果卡片用蓝灰区分色 + 同选提示 */
+.vip-title-sg { margin-top: 14px; }
+.vip-cand.sg.picked { border-color: #8ea2d6; background: rgba(126, 148, 205, 0.22); box-shadow: 0 0 0 1px rgba(142, 162, 214, 0.5), 0 8px 20px rgba(0, 0, 0, 0.35); }
+.vip-cand.sg.picked .vip-cand-name { color: #cbd8ff; }
+.vip-warn { color: #ff9d8a; font-weight: 700; }
+.vip-card.scapegoat { background: linear-gradient(150deg, rgba(126, 148, 205, 0.16), rgba(20, 25, 39, 0.72)); border-color: rgba(126, 148, 205, 0.42); }
+.vip-card.scapegoat.done { border-color: rgba(126, 148, 205, 0.55); box-shadow: 0 0 0 1px rgba(126, 148, 205, 0.18) inset; }
+.vip-card.scapegoat .vip-title, .vip-card.scapegoat .vip-winner-line, .vip-card.scapegoat .vip-voters-title { color: #b9c8ef; }
+.vip-card.scapegoat .vip-bar.is-win .vip-bar-name, .vip-card.scapegoat .vip-bar.is-win .vip-bar-num { color: #b9c8ef; }
+.vip-card.scapegoat .vip-bar.is-win .vip-bar-track i { background: linear-gradient(90deg, #5c6fa0, #a9bbe6); }

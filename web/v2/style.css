@@ -90,6 +90,21 @@ p, h1, h2, h3 { margin: 0; }
 }
 .rbtn.danger:hover { background: rgba(156, 40, 28, 0.9); }
 .rbtn.danger:disabled { opacity: 0.5; }
+.vol-ctl {
+  height: 34px; padding: 0 10px; border-radius: 999px; flex: none;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: rgba(21, 26, 33, 0.62); border: 1px solid var(--line);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+}
+.vol-ctl input[type="range"] {
+  width: 64px; height: 18px; margin: 0; padding: 0;
+  accent-color: var(--accent); cursor: pointer;
+}
+.vol-ctl output {
+  min-width: 30px; text-align: right; font-size: 11px; color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.vol-ctl input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 
 /* ============================================================
    选角大厅
@@ -287,6 +302,18 @@ p, h1, h2, h3 { margin: 0; }
 .seat-role.god { background: #a2762a; }
 .seat-role.villager { background: #36628a; }
 .seat.has-vote .seat-vote { display: inline-block; background: rgba(255, 255, 255, 0.94); color: #1b2029; }
+.seat-sheriff {
+  display: none; position: absolute; left: 50%; bottom: -8px; translate: -50% 0;
+  white-space: nowrap; padding: 1px 6px; border-radius: 8px;
+  background: linear-gradient(150deg, #ffe3ab, #e8b96a); color: #3a2405;
+  font-size: 10px; font-weight: 800; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+.seat.is-sheriff .seat-sheriff { display: block; }
+.seat.is-sheriff .seat-ava { box-shadow: 0 0 0 3px #e8b96a, 0 0 18px rgba(232, 185, 106, 0.55); }
+.cast-item.is-sheriff::after {
+  content: '👮'; position: absolute; left: -2px; top: -4px; font-size: 11px;
+}
+.role-badge.sheriff-badge { background: linear-gradient(150deg, #ffe3ab, #e8b96a); color: #3a2405; margin-left: 4px; }
 .seat.is-dead .seat-ava img { filter: grayscale(1) brightness(0.62); }
 .seat.is-dead .seat-ava { background: rgba(255, 255, 255, 0.4); }
 .seat.is-dead .seat-dead-tag { display: grid; }
@@ -582,6 +609,9 @@ p, h1, h2, h3 { margin: 0; }
   font-size: clamp(15px, 1.8vw, 17px); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 24dvh; overflow: auto; margin-bottom: 8px;
 }
+.face-transcript p.transcript-fix {
+  font-size: 12.5px; line-height: 1.5; color: #8fe0b0; margin: -2px 0 8px; max-height: none;
+}
 .ft-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .glass-btn {
   height: 36px; padding: 0 16px; border-radius: 999px; font-size: 13.5px; color: #fff;
@@ -696,6 +726,12 @@ p, h1, h2, h3 { margin: 0; }
 .vip-winner-line { font-size: 13.5px; font-weight: 700; color: #a13c2b; }
 .vip-loading { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #545c66; }
 .vip-loading .spinner { border-color: #d5d9de; border-top-color: var(--accent); }
+.vip-progress-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: #545c66; }
+.vip-progress { color: #2c3138; font-variant-numeric: tabular-nums; }
+.vip-progress b { color: var(--accent); font-weight: 800; }
+.vip-progress-total { color: #656c76; }
+.spinner.tiny { width: 11px; height: 11px; border-width: 2px; }
+.vip-progress-row .spinner.tiny { border-color: #d5d9de; border-top-color: var(--accent); }
 .vip-cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
 .vip-cand { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border-radius: 10px; background: #fff; border: 1.5px solid #e3e5e6; font-size: 12px; }
 .vip-cand img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; }
@@ -717,6 +753,15 @@ p, h1, h2, h3 { margin: 0; }
 .vip-voter.is-me { font-weight: 700; }
 .vip-voter-arrow { color: #8a9199; }
 .vip-voter-why { color: #656c76; }
+
+/* 赛后评选新增「本局背锅侠」：蓝灰区分色 + 同选提示 */
+.vip-title-sg { margin-top: 6px; }
+.vip-cand.sg.picked { border-color: #5b6fa8; background: #eef2ff; }
+.vip-warn { color: #a13c2b; font-weight: 700; }
+.vip-card.scapegoat .vip-title,
+.vip-card.scapegoat .vip-winner-line,
+.vip-card.scapegoat .vip-bar.is-win .vip-bar-name { color: #3f5288; }
+.vip-card.scapegoat .vip-bar-track i { background: #8ea2d6; }
 
 /* 规则弹窗 */
 .rules-card { width: min(700px, 96vw); }
@@ -816,6 +861,9 @@ p, h1, h2, h3 { margin: 0; }
   .pill-tag { font-size: 11.5px; padding: 4px 10px; max-width: 40vw; }
   .topbar { gap: 6px; }
   .top-actions { gap: 4px; }
+  .vol-ctl { height: 32px; padding: 0 6px; gap: 0; }
+  .vol-ctl input[type="range"] { width: 42px; }
+  .vol-ctl output { display: none; }
 }
 @media (max-height: 640px) and (orientation: landscape) {
   .table-stage { top: 50px; bottom: 150px; }

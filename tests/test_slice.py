@@ -160,14 +160,28 @@ class SliceApiTest(AioHTTPTestCase):
         self.assertEqual(st["events"], [])
         self.assertEqual(st["ev_seq"], last_id)
         self.assertFalse(st["busy"])
-        # 推进到出现事件为止（夜晚 AI 行动阶段可能连续几片都没有公开事件），收集新事件
+        # 推进到出现事件为止（夜晚 AI 行动阶段可能连续几片都没有公开事件），收集新事件；
+        # 若人类抽到夜间角色（狼/预言家/女巫）会先停在人类 need：自动提交合法动作后继续（避免随机角色导致偶发失败）
+        from test_api import make_action
         seen = []
-        for _ in range(30):
+        cur = data
+        for _ in range(60):
+            if cur.get("need"):
+                body = {"version": cur["state"]["version"], **make_action(cur["need"], 0)}
+                r = await self.client.post(f"/api/game/{sid}/action", json=body)
+                self.assertEqual(r.status, 200)
+                d = await r.json()
+                seen += [e["id"] for e in d["events"]]
+                cur = d
+                if seen:
+                    break
+                continue
             r = await self.client.post(f"/api/game/{sid}/advance", json={})
             self.assertEqual(r.status, 200)
             d = await r.json()
             self.assertIn("more", d)
             seen += [e["id"] for e in d["events"]]
+            cur = d
             if seen:
                 break
         self.assertTrue(seen)

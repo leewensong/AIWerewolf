@@ -151,9 +151,12 @@ async function runGestures(page, cfg) {
   await sleep(450);
   let s = await page.evaluate(readState);
   if (!s.face || s.view !== 'face' || !s.face.canvasTick) return { ok: false, reason: 'speech ended before start' };
-  steps.push({ step: 'before', shot: await shot('0-before'), pose: s.pose, person: s.face.person, act: s.face.act && s.face.act.id });
+  // 轻量数字人（face=lite，浏览器 WebGL2）：没有拖拽转头、没有 chat-frames 帧流；
+  // 手势只剩 点眼睛闭眼 / 点脸微笑 / 双击回正，拖拽必须保持正面不动。
+  const lite = s.face.mode === 'lite' || !!s.face.lite;
+  steps.push({ step: 'before', shot: await shot('0-before'), pose: s.pose, person: s.face.person, act: s.face.act && s.face.act.id, lite });
 
-  // ① 拖拽转头：从脸中心向右拖
+  // ① 拖拽转头：从脸中心向右拖（标准版会转头；轻量版应无效果）
   const c = await hitPoint(page, 'face');
   if (!c.canvasEl) return { ok: false, reason: `hit blocked: ${c.topEl}` };
   const dx = cfg.dragPx;
@@ -166,7 +169,8 @@ async function runGestures(page, cfg) {
   await sleep(450);
   s = await page.evaluate(readState);
   if (s.view !== 'face') return { ok: false, reason: 'left face view during drag' };
-  steps.push({ step: 'drag', pose: s.pose, midPose, shot: await shot('1-drag'), ok: s.pose !== '0,0' && s.pose === midPose });
+  steps.push({ step: 'drag', lite, pose: s.pose, midPose, shot: await shot('1-drag'),
+    ok: lite ? (s.pose === '0,0' && midPose === '0,0' && s.face.mode === 'lite') : (s.pose !== '0,0' && s.pose === midPose) });
 
   // ② 点左眼闭眼（命中区随当前姿态平移）
   const eye = await hitPoint(page, 'left');
@@ -201,7 +205,7 @@ async function runGestures(page, cfg) {
   s = await page.evaluate(readState);
   steps.push({ step: 'reset', point: [f3.x, f3.y], toast: resetToast, pose: s.pose, shot: await shot('4-reset'), ok: s.pose === '0,0' && /已回正/.test(resetToast) });
 
-  return { ok: true, steps };
+  return { ok: true, lite, steps };
 }
 
 for (const name of PROFILES) {
@@ -258,7 +262,11 @@ for (const name of PROFILES) {
         eyelidClosedFrames: rec.ws.eyelidClosedFrames - before.eyelidClosedFrames, smileFrames: rec.ws.smileFrames - before.smileFrames,
       };
       const stepsOk = r.ok && r.steps.filter((x) => x.ok !== undefined).every((x) => x.ok);
-      const liveOk = delta.yawFrames > 0 && delta.eyelidClosedFrames > 0 && delta.smileFrames > 0;
+      // 标准版：帧流里要同时出现转头、闭眼、微笑的动作帧；
+      // 轻量版：不连 chat-frames（delta.frames 为 0），以 DOM 手势步骤（含“拖拽不转头”）全部生效为准。
+      const liveOk = r.lite
+        ? (delta.frames === 0 && delta.yawFrames === 0)
+        : (delta.yawFrames > 0 && delta.eyelidClosedFrames > 0 && delta.smileFrames > 0);
       rec.attempts.push({ attempt, ok: !!(stepsOk && liveOk), stepsOk, liveOk, delta, ...r });
       if (stepsOk && liveOk) done = rec.attempts.at(-1);
       else if (!r.ok) await sleep(600);
@@ -282,7 +290,7 @@ await browser.close();
 for (const [name, rec] of Object.entries(summary.profiles)) {
   const p = rec.passed;
   console.log(`[${name}] ${rec.ok ? 'PASS' : 'FAIL'} attempts=${rec.attempts.length} wsFrames=${rec.wsFramesTotal ?? 0} yawFrames=${rec.ws.yawFrames} eyelidsClosed=${rec.ws.eyelidClosedFrames} smile=${rec.ws.smileFrames} faceWarnings=${rec.warnings.length} errors=${rec.errors.length}`);
-  if (p) for (const st of p.steps || []) console.log(`   - ${st.step}: ${st.ok === false ? 'FAIL' : 'ok'} pose=${st.pose || '-'} toast=${st.toast || '-'}${st.shot ? ' shot=' + st.shot : ''}`);
+  if (p) for (const st of p.steps || []) console.log(`   - ${st.step}${st.lite ? ' [lite]' : ''}: ${st.ok === false ? 'FAIL' : 'ok'} pose=${st.pose || '-'} toast=${st.toast || '-'}${st.shot ? ' shot=' + st.shot : ''}`);
   else console.log('   attempts:', JSON.stringify((rec.attempts || []).map((a) => ({ attempt: a.attempt, ok: a.ok, reason: a.reason, stepsOk: a.stepsOk, liveOk: a.liveOk }))), rec.errors.slice(0, 3));
 }
 console.log('summary:', file);

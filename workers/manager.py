@@ -17,8 +17,23 @@ PYTHON = REALFACE / ".venv" / "bin" / "python"
 
 
 class FaceWorker:
-    def __init__(self, enabled: bool = True):
-        self.enabled = enabled
+    """RealFaceXG 数字人服务管理。
+
+    mode:
+      - "lite"     : 浏览器内 WebGL2 轻量渲染（RealFaceXG realface-live/game.js → /rf/game-lite.js），
+                     不启动本地 LivePortrait worker，可水平扩展到海量并发；
+      - "standard" : 启动 workers/face_worker.py，由 /preview、/chat-frames 代理服务端口型帧（每人占 ~1 个 GPU worker）；
+      - "off"      : 关闭数字人（--no-face / WEREWOLF_FACE=0）。
+    """
+
+    def __init__(self, enabled: bool = True, mode: str | None = None):
+        mode = mode or ("standard" if enabled else "off")
+        if not enabled:
+            mode = "off"
+        if mode not in ("lite", "standard", "off"):
+            raise ValueError(f"unknown face mode: {mode}")
+        self.mode = mode
+        self.enabled = mode != "off"
         self.proc: subprocess.Popen | None = None
         self.port: int | None = None
         self.load_s: float | None = None
@@ -27,6 +42,11 @@ class FaceWorker:
         self.ready_file = self.scratch / "ready.json"
         self.log_file = ROOT / "logs" / "face_worker.log"
         self._lock = threading.Lock()
+
+    @property
+    def needs_worker(self) -> bool:
+        """是否需要拉起本地 LivePortrait face worker 子进程（轻量版不需要）。"""
+        return self.mode == "standard"
 
     @property
     def base_url(self) -> str | None:
@@ -39,6 +59,10 @@ class FaceWorker:
     def start(self, timeout: float = 120.0):
         if not self.enabled:
             self.error = "disabled"
+            return
+        if self.mode == "lite":
+            # 浏览器内渲染：服务端无人脸 worker，health.face.ready 直接为 True
+            self.error = None
             return
         if not PYTHON.exists():
             self.error = f"RealFaceXG python not found: {PYTHON}"
@@ -76,11 +100,22 @@ class FaceWorker:
         self.error = "face worker start timeout"
 
     def status(self) -> dict:
+        if self.mode == "lite":
+            return {
+                "enabled": True,
+                "ready": True,
+                "alive": False,
+                "mode": "lite",
+                "port": None,
+                "load_s": None,
+                "error": None,
+            }
         alive = bool(self.proc and self.proc.poll() is None)
         return {
             "enabled": self.enabled,
             "ready": self.ready,
             "alive": alive,
+            "mode": self.mode,
             "port": self.port,
             "load_s": self.load_s,
             "error": self.error,

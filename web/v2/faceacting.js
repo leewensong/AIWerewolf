@@ -82,8 +82,9 @@ const INTERACTIVE_SEL = 'button, a, input, textarea, select, label, .face-captio
 // 绑定手势：返回 { reset() }。callbacks:
 //   getPerson(), getPose() -> {yaw,pitch}, isEnabled(), setPose(yaw,pitch),
 //   onHead()（拖拽中姿态变化，触发重绘）, onReset()（回正）, onTap(part)（点眼/点脸）。
+//   canDrag()（默认 true）：返回 false 时拖拽不再转动头部（轻量版没有转头），但点眼/点脸/双击回正照常。
 export function bindFaceGestures(root, {
-  canvas, getPerson, getPose, isEnabled = () => true, setPose, onHead, onReset, onTap,
+  canvas, getPerson, getPose, isEnabled = () => true, canDrag = () => true, setPose, onHead, onReset, onTap,
 }) {
   const TAP_SLOP = 8
   let drag = null
@@ -124,8 +125,10 @@ export function bindFaceGestures(root, {
     if (!drag.moved && Math.hypot(dx, dy) < TAP_SLOP) return
     if (!drag.moved) {
       drag.moved = true
+      if (!canDrag()) { drag.cancelled = true; return }
       root.classList.add('grabbing')
     }
+    if (drag.cancelled) return
     const rect = canvas.getBoundingClientRect()
     const size = Math.max(1, Math.min(rect.width, rect.height))
     const yaw = clamp(Math.round(drag.startYaw + dx * 135 / size), -45, 45)
@@ -145,7 +148,7 @@ export function bindFaceGestures(root, {
     root.classList.remove('grabbing')
     if (!gesture) return
     try { root.releasePointerCapture?.(gesture.id); } catch (err) {}
-    if (gesture.moved || e?.type !== 'pointerup') return
+    if (gesture.moved || gesture.cancelled || e?.type !== 'pointerup') return
     if (!isEnabled()) return
     const now = performance.now()
     const part = gesture.inside ? faceTarget(getPerson(), imageNormFromClient(canvas, e.clientX, e.clientY)?.x, imageNormFromClient(canvas, e.clientX, e.clientY)?.y, getPose()) : null

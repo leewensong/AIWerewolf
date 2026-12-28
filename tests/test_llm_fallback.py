@@ -56,20 +56,20 @@ class TestThinkingFallback(unittest.TestCase):
         self.assertEqual(p1["reasoning_effort"], "medium")
         self.assertEqual(p1["max_tokens"], 320 + llm_mod.THINKING_EXTRA_TOKENS["medium"])
 
-    def test_default_medium_downgrades_to_low(self):
-        """缺省档位 medium：空返回后降一档到 low（320+1536=1856 → 320+768=1088）。"""
-        rec = _Recorder([_resp("", finish="length", tokens=1856), _resp("我是好人。", finish="stop", tokens=120)])
+    def test_default_high_downgrades_to_medium(self):
+        """缺省档位 high（高）：空返回后降一档到 medium（高 320+2560=2880 → 中 320+1536=1856）。"""
+        rec = _Recorder([_resp("", finish="length", tokens=2880), _resp("我是好人。", finish="stop", tokens=120)])
         c = llm_mod.LLMClient.for_engine("deepseek")
-        self.assertEqual(c.reasoning_effort, "medium")
+        self.assertEqual(c.reasoning_effort, "high")
         with mock.patch.object(llm_mod.urllib.request, "urlopen", side_effect=rec), \
                 mock.patch.object(llm_mod.time, "sleep"):
             out = c.complete([{"role": "user", "content": "hi"}], temperature=0.8, max_tokens=320)
         self.assertEqual(out, "我是好人。")
         p0, p1 = rec.payloads
-        self.assertEqual(p0["reasoning_effort"], "medium")
-        self.assertEqual(p0["max_tokens"], 320 + llm_mod.THINKING_EXTRA_TOKENS["medium"])
-        self.assertEqual(p1["reasoning_effort"], "low")
-        self.assertEqual(p1["max_tokens"], 320 + llm_mod.THINKING_EXTRA_TOKENS["low"])
+        self.assertEqual(p0["reasoning_effort"], "high")
+        self.assertEqual(p0["max_tokens"], 320 + llm_mod.THINKING_EXTRA_TOKENS["high"])
+        self.assertEqual(p1["reasoning_effort"], "medium")
+        self.assertEqual(p1["max_tokens"], 320 + llm_mod.THINKING_EXTRA_TOKENS["medium"])
 
     def test_empty_length_twice_raises(self):
         rec = _Recorder([_resp("", finish="length"), _resp("", finish="length")])
@@ -80,8 +80,8 @@ class TestThinkingFallback(unittest.TestCase):
                 c.complete([{"role": "user", "content": "hi"}], temperature=0.8, max_tokens=320)
         self.assertIn("思考耗尽", str(ctx.exception))
         self.assertEqual(len(rec.payloads), 2)
-        self.assertEqual(rec.payloads[0]["reasoning_effort"], "medium")
-        self.assertEqual(rec.payloads[1]["reasoning_effort"], "low")
+        self.assertEqual(rec.payloads[0]["reasoning_effort"], "high")
+        self.assertEqual(rec.payloads[1]["reasoning_effort"], "medium")
 
     def test_low_keeps_effort_but_adds_budget(self):
         """已是最低档 low 时不再降档，只追加预算重试。"""
@@ -99,13 +99,13 @@ class TestThinkingFallback(unittest.TestCase):
 
     def test_with_effort_clone_does_not_mutate_original(self):
         base = llm_mod.LLMClient.for_engine("deepseek")
-        self.assertEqual(base.reasoning_effort, "medium")
+        self.assertEqual(base.reasoning_effort, "high")
         low = base.with_effort("low")
         self.assertEqual(low.reasoning_effort, "low")
         self.assertEqual(low.engine_id, "deepseek")
         self.assertEqual(low.model, base.model)
         self.assertEqual(low.base_url, base.base_url)
-        self.assertEqual(base.reasoning_effort, "medium")
+        self.assertEqual(base.reasoning_effort, "high")
         p = low._payload([], 0.8, 100)
         self.assertEqual(p["reasoning_effort"], "low")
         self.assertEqual(p["max_tokens"], 100 + llm_mod.THINKING_EXTRA_TOKENS["low"])
@@ -115,10 +115,13 @@ class TestThinkingFallback(unittest.TestCase):
         self.assertEqual(p2["max_tokens"], 100)
 
     def test_thinking_levels_constants(self):
-        self.assertEqual(llm_mod.DEFAULT_THINKING, "medium")
+        self.assertEqual(llm_mod.DEFAULT_THINKING, "high")
         self.assertEqual(llm_mod.THINKING_IDS, ["max", "high", "medium", "low"])
         self.assertEqual(llm_mod.THINKING_DOWNGRADE["max"], "medium")
+        self.assertEqual(llm_mod.THINKING_DOWNGRADE["high"], "medium")
         self.assertEqual(llm_mod.THINKING_DOWNGRADE["medium"], "low")
+        self.assertEqual(llm_mod.THINKING_LEVELS[1]["id"], "high")
+        self.assertTrue(llm_mod.THINKING_LEVELS[1]["desc"].startswith("默认"))
         ds = llm_mod.get_engine("deepseek")
         self.assertTrue(ds["thinking"])
         self.assertFalse(llm_mod.get_engine("qwen")["thinking"])

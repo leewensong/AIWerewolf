@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from engine import roster, rules  # noqa: E402
+from engine import asr_fix, roster, rules  # noqa: E402
+from engine.asr_fix import AsrCalibrator  # noqa: E402
 from engine.game import ConflictError, Game, GameError  # noqa: E402
 from engine.llm import (DEFAULT_ENGINE, DEFAULT_THINKING, LLMClient, THINKING_IDS,  # noqa: E402
                          THINKING_LEVELS, engine_specs, get_engine)
@@ -55,6 +56,8 @@ class GameStore:
         # busy 引用计数：同一对局可能有多个请求叠加（如自爆排在在途 /advance 之后等锁），
         # 只有最后一个请求结束才清除 busy，避免等锁期间 /state 误报空闲被前端再拉 /advance 抢锁。
         self._busy_n: dict[str, int] = {}
+        # 存档写入互斥：主线程（API 保存）与后台线程（赛后评选结算回调）可能同时落盘
+        self._save_lock = threading.Lock()
 
     def is_busy(self, sid: str) -> bool:
         return sid in self.busy
@@ -105,15 +108,25 @@ class GameStore:
         except Exception as exc:  # noqa: BLE001
             LOG.warning("读取对局存档失败 %s: %s", sid, exc)
             return None
-        self.games[sid] = game
+        self.games[sid] = self.attach(game)
+        if game.s.get("finished"):
+            # 旧存档 / 重启恢复：赛后评选还没投完 → 立刻续投未投的 AI 票
+            game.start_vip_votes()
+        return self.games[sid]
+
+    def attach(self, game: Game) -> Game:
+        """挂上赛后评选完成回调：后台线程把最后一张票结算成 done 后自动落盘。"""
+        game.on_vip_done = lambda: self.save(game)
         return game
 
     def save(self, game: Game):
         sid = game.s["sid"]
         path = SESSIONS_DIR / f"{sid}.json"
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(game.snapshot(), ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
+        with self._save_lock:       # 串行化写盘；snapshot_json 内部再持对局的 _vip_lock 取一致快照
+            payload = game.snapshot_json()
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(payload, encoding="utf-8")
+            tmp.replace(path)
 
 
 class AudioJob:
@@ -361,6 +374,15 @@ async def page_frames_js(request):
                                            "Cache-Control": "no-cache"})
 
 
+async def page_game_lite_js(request):
+    """轻量数字人浏览器包（RealFaceXG/studio-v2/ui/game-lite.js）：WebGL2 渲染 + 拼音口型，不依赖服务端人脸 worker。"""
+    path = REALFACE_UI / "game-lite.js"
+    if not path.is_file():
+        return web.Response(status=404, text="game-lite.js not found")
+    return web.FileResponse(path, headers={"Content-Type": "text/javascript; charset=utf-8",
+                                           "Cache-Control": "no-cache"})
+
+
 async def page_favicon(request):
     return web.Response(status=204)
 
@@ -376,6 +398,7 @@ def _board_public(board: dict) -> dict:
         "eyebrow": board.get("eyebrow", ""), "players": board["players"],
         "chips": list(board.get("chips") or []), "seats": seats,
         "roles": dict(board["roles"]), "rules_text": board["rules_text"],
+        "sheriff": bool(board.get("sheriff")),
     }
 
 
@@ -429,6 +452,7 @@ async def _collect_health(app):
         "tts": tts_health,
         "face": app["face"].status(),
         "asr": app["asr"].status(),
+        "asr_calibrate": app["asr_calibrator"].status(),
         "sessions": len(app["store"].games),
     }
     app["_health_cache"] = {"t": now, "data": data}
@@ -542,7 +566,7 @@ async def api_new_game(request):
     except Exception as exc:  # noqa: BLE001
         LOG.exception("new game advance failed")
         return err(f"开局失败：{exc}", 500)
-    app["store"].games[sid] = game
+    app["store"].games[sid] = app["store"].attach(game)
     app["store"].save(game)
     schedule_prefetch(app, sid, res["events"])
     return ok({"sid": sid, **res, "busy": False})
@@ -561,6 +585,9 @@ async def api_state(request):
     if e:
         return e
     store: GameStore = request.app["store"]
+    if game.s.get("finished"):
+        # 幂等兜底：对局已结束但赛后评选仍在 voting（例如旧存档恢复）→ 确保未投的 AI 已在后台投票
+        game.start_vip_votes()
     payload = {"sid": sid, "events": [], "need": game.s["need"], "state": game.view(),
                "busy": store.is_busy(sid), "ev_seq": game.s["events_seq"]}
     since = request.query.get("since")
@@ -672,7 +699,9 @@ async def api_explode(request):
 
 
 async def api_vip_vote(request):
-    """赛后「本局 VIP」评选：提交人类的这一票，随即并发收集全体 AI 玩家的投票并统计本局 VIP。"""
+    """赛后评选：人类提交「本局 VIP」+「本局背锅侠」两票。全体 AI 的票在对局结束时已在后台并行投出；
+    若此刻 AI 还没投完，本接口不阻塞——立即返回 state.vip.status=voting（带 voted/total/human_voted 进度），
+    前端轮询 /state 直到 done（后台最后一张票落定时自动结算并落盘）。"""
     sid, game, e = await _load(request)
     if e:
         return e
@@ -690,7 +719,7 @@ async def api_vip_vote(request):
     try:
         async with store.lock(sid):
             try:
-                view = await asyncio.to_thread(game.vip_vote, body.get("target"))
+                view = await asyncio.to_thread(game.vip_vote, body.get("target"), body.get("scapegoat"))
             except ConflictError as exc:
                 return ok({"error": str(exc), "code": "conflict", "sid": sid,
                            "events": [], "need": game.s["need"], "state": game.view(), "busy": False}, 409)
@@ -698,7 +727,7 @@ async def api_vip_vote(request):
                 return err(str(exc), 400)
             except Exception as exc:  # noqa: BLE001
                 LOG.exception("vip vote failed")
-                return err(f"VIP 评选失败：{exc}", 500)
+                return err(f"赛后评选失败：{exc}", 500)
             store.save(game)
             return ok({"sid": sid, "events": [], "need": game.s["need"], "state": view, "busy": False})
     finally:
@@ -706,7 +735,13 @@ async def api_vip_vote(request):
 
 
 async def api_asr(request):
-    """玩家语音识别：接收前端解码好的 16kHz 单声道 PCM16（或 WAV），转发给本地 ASR worker。"""
+    """玩家语音识别：接收前端解码好的 16kHz 单声道 PCM16（或 WAV），转发给本地 ASR worker，
+    再经狼人杀术语校准（词典快路径 + LLM 语境纠错，见 engine/asr_fix.py）后返回前端确认。
+
+    可选 ?sid=... 带上当前对局上下文（板子 / 阶段 / 存活座位）帮助 LLM 消歧；
+    校准失败只回退到词典结果或原文，绝不影响识别结果返回。
+    返回：text（校准后文本，前端直接用）、raw（ASR 原文）、changed、source（llm/dict/none）、
+    engine、fixes（[{from,to}] 改动片段，给前端提示「已校准：饮水→银水」）、elapsed_ms、duration。"""
     app = request.app
     asr: AsrWorker = app["asr"]
     if not asr.enabled:
@@ -731,7 +766,21 @@ async def api_asr(request):
         return err("语音识别服务暂时不可用", 502)
     if status != 200:
         return err(data.get("error") or "语音识别失败", 502)
-    return ok({"text": data.get("text") or "", "duration": data.get("duration")})
+    raw_text = data.get("text") or ""
+    ctx = None
+    sid = (request.query.get("sid") or "").strip()
+    if sid and SID_RE.match(sid):
+        try:
+            game = app["store"].get(sid)
+            if game is not None:
+                ctx = asr_fix.context_from_game(game)
+        except Exception as exc:  # noqa: BLE001
+            LOG.debug("ASR 校准取对局上下文失败: %s", exc)
+    calibrator: AsrCalibrator = app["asr_calibrator"]
+    res = await asyncio.to_thread(calibrator.calibrate, raw_text, ctx)
+    return ok({"text": res["text"], "raw": res["raw"], "changed": res["changed"],
+               "source": res["source"], "engine": res["engine"], "fixes": res["fixes"],
+               "elapsed_ms": res["elapsed_ms"], "duration": data.get("duration")})
 
 
 async def api_audio(request):
@@ -868,9 +917,11 @@ async def on_startup(app):
     app["http"] = ClientSession()
     app["store"] = GameStore(app["llm_client"], app.get("llm_engines") or {})
     face: FaceWorker = app["face"]
-    if face.enabled:
+    if face.needs_worker:
         await asyncio.to_thread(face.start)
         LOG.info("face worker 启动中（日志：%s）", face.log_file)
+    elif face.mode == "lite":
+        LOG.info("数字人：轻量版（浏览器内 WebGL2 渲染，不启动 face worker）")
     asr: AsrWorker = app["asr"]
     if asr.enabled:
         await asyncio.to_thread(asr.start)
@@ -906,7 +957,7 @@ async def on_cleanup(app):
 
 
 def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tts_url=None,
-              asr_enabled=False):
+              asr_enabled=False, face_mode=None):
     app = web.Application(client_max_size=16 * 1024 * 1024)
     app["llm_client"] = llm_client
     engines: dict[str, LLMClient] = {}
@@ -922,8 +973,12 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app["tts_enabled"] = tts_enabled
     app["tts"] = TtsClient(tts_url)
     app["audio_jobs"] = AudioJobs(app["tts"], enabled=tts_enabled)
-    app["face"] = FaceWorker(enabled=face_enabled)
+    # face_mode: lite=浏览器内轻量渲染（不启动 worker）/ standard=服务端 RealFaceXG 帧渲染 / off=关闭。
+    # 默认 face_enabled=True → standard（保持 build_app 既有语义）；main() 默认 lite。
+    app["face"] = FaceWorker(enabled=face_enabled, mode=face_mode)
     app["asr"] = AsrWorker(enabled=asr_enabled)
+    # ASR 术语校准：stub/无 LLM 的测试环境只有词典快路径；真实模式走 本地 Qwen4 → DeepSeek(关思考)
+    app["asr_calibrator"] = AsrCalibrator.from_env(with_llm=llm_client is not None)
     app["presence"] = PresenceBoard(visits_path=ROOT / "data" / "presence_visits.json")
     app["prewarm"] = prewarm
     app.on_startup.append(on_startup)
@@ -934,6 +989,7 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app.router.add_get("/static/{tail:.*}", page_static)
     app.router.add_get("/assets/{tail:.*}", page_assets)
     app.router.add_get("/rf/frames.js", page_frames_js)
+    app.router.add_get("/rf/game-lite.js", page_game_lite_js)
     app.router.add_get("/preview", proxy_preview)
     app.router.add_get("/chat-frames", proxy_chat_frames)
 
@@ -967,7 +1023,10 @@ def main():
     parser.add_argument("--unix-socket", default=os.environ.get("WEREWOLF_SOCKET", ""),
                         help="改用 Unix 域套接字监听（不占 TCP 端口，由同源 Web 服务反向代理）")
     parser.add_argument("--stub", action="store_true", help="不调用 LLM，使用启发式 AI（测试用）")
-    parser.add_argument("--no-face", action="store_true", help="不启动 RealFaceXG worker")
+    parser.add_argument("--no-face", action="store_true", help="不启用数字人（等同 --face-mode off）")
+    parser.add_argument("--face-mode", choices=("lite", "standard", "off"), default=None,
+                        help="数字人模式：lite=浏览器内轻量渲染（默认，不启动 face worker）；"
+                             "standard=服务端 RealFaceXG 帧渲染；off=关闭。也可用 WEREWOLF_FACE_MODE 指定")
     parser.add_argument("--no-tts", action="store_true", help="关闭 TTS 接口")
     parser.add_argument("--no-asr", action="store_true", help="关闭 ASR 语音识别 worker")
     parser.add_argument("--prewarm", action="store_true", help="启动时预热旁白音色")
@@ -977,11 +1036,14 @@ def main():
     stub = args.stub or os.environ.get("WEREWOLF_AI", "llm") == "stub"
     llm_client = None if stub else LLMClient.for_engine(DEFAULT_ENGINE)
     tts_enabled = not args.no_tts and os.environ.get("WEREWOLF_TTS", "1") != "0"
-    face_enabled = not args.no_face and os.environ.get("WEREWOLF_FACE", "1") != "0"
+    face_mode = args.face_mode or os.environ.get("WEREWOLF_FACE_MODE", "lite")
+    if args.no_face or os.environ.get("WEREWOLF_FACE", "1") == "0":
+        face_mode = "off"
+    face_enabled = face_mode != "off"
     asr_enabled = not args.no_asr and os.environ.get("WEREWOLF_ASR", "1") != "0"
     app = build_app(llm_client, tts_enabled=tts_enabled, face_enabled=face_enabled,
                     prewarm=args.prewarm, tts_url=os.environ.get("WEREWOLF_TTS_URL"),
-                    asr_enabled=asr_enabled)
+                    asr_enabled=asr_enabled, face_mode=face_mode)
     if args.unix_socket:
         sock_path = Path(args.unix_socket)
         sock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -997,12 +1059,12 @@ def main():
                 probe.close()
                 sock_path.unlink(missing_ok=True)
         print(f"AI 狼人杀服务（Unix socket）：{sock_path}  (ai={'stub' if stub else llm_client.model}, "
-              f"tts={'on' if tts_enabled else 'off'}, face={'on' if face_enabled else 'off'})", flush=True)
+              f"tts={'on' if tts_enabled else 'off'}, face={face_mode})", flush=True)
         # Unix socket 上不能设置 SO_KEEPALIVE（aiohttp 默认会设，每次连接报 Errno 22），关掉
         web.run_app(app, path=str(sock_path), print=None, handle_signals=True, tcp_keepalive=False)
         return
     print(f"AI 狼人杀服务： http://{args.host}:{args.port}  (ai={'stub' if stub else llm_client.model}, "
-          f"tts={'on' if tts_enabled else 'off'}, face={'on' if face_enabled else 'off'})", flush=True)
+          f"tts={'on' if tts_enabled else 'off'}, face={face_mode})", flush=True)
     web.run_app(app, host=args.host, port=args.port, print=None, handle_signals=True)
 
 

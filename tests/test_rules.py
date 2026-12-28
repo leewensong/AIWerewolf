@@ -369,6 +369,7 @@ class TestFlowBasics(unittest.TestCase):
         self.assertIn("从 9 号开始发言", "\n".join(g.s["log"]))
 
     def test_human_wolf_flow(self):
+        """玩家当狼：先由玩家指刀，AI 狼队友再针对指刀发表意见；一致同意则直接按指刀结算。"""
         ai = ScriptedAI()
         ai.wolf_target = 4
         ai.witch = {5: {"save": False}}
@@ -376,19 +377,99 @@ class TestFlowBasics(unittest.TestCase):
         res = g.advance()
         need = g.s["need"]
         self.assertEqual(need["type"], "wolf_kill")
+        self.assertEqual(need["step"], "nominate")
         self.assertEqual(need["seat"], 1)
         self.assertEqual(sorted(need["candidates"]), [1, 2, 3, 4, 5, 6, 7, 8, 9])  # 含自己与狼队友：允许自刀
         self.assertEqual(need["mates"], [2, 3])
         self.assertTrue(need["self_kill_allowed"])
-        chat_events = [e for e in res["events"] if e.get("kind") == "wolf_chat"]
-        self.assertEqual(len(chat_events), 2)  # 两个 AI 狼队友密聊
+        self.assertEqual(need["suggestions"], {})
+        # 玩家还没指刀：AI 队友不抢跑，没有密聊、也没有定下刀口
+        self.assertEqual([e for e in res["events"] if e.get("kind") == "wolf_chat"], [])
+        self.assertIsNone(g.s["night_state"]["wolf_target"])
         self.assertEqual(res["state"]["human"]["teammates"][0]["seat"], 2)
         # 非法：目标不在候选里
         with self.assertRaises(GameError):
             submit(g, {"target": 99})
+        # 玩家指刀 4 号 → AI 队友们针对指刀表态（2、3 号都同意）→ 直接按指刀结算
         res = submit(g, {"target": 4})
+        chat_events = [e for e in res["events"] if e.get("kind") == "wolf_chat"]
+        self.assertEqual([e["seat"] for e in chat_events], [2, 3])
+        self.assertTrue(all("同意" in e["text"] and "4" in e["text"] for e in chat_events))
         self.assertFalse(g.player(4)["alive"])
-        self.assertIn("狼队最终决定", "\n".join(g.s["wolf_log"]))
+        log = "\n".join(g.s["wolf_log"])
+        self.assertIn("1号", log)
+        self.assertIn("指刀", log)
+        self.assertIn("狼队最终决定", log)
+        rec = g.s["nights"][0]
+        self.assertEqual(rec["wolf_nominee"], 4)
+        self.assertEqual(rec["wolf_target"], 4)
+        self.assertEqual(rec["wolf_votes"], [{"from": 2, "to": 4}, {"from": 3, "to": 4}])
+        self.assertIn("你的指刀：1号→4号", g._build_review()["text"])
+
+    def test_human_wolf_nominate_then_ai_disagree_requires_final_confirm(self):
+        """玩家指刀后 AI 队友有不同意见：回到最终决定卡片（预选玩家的指刀目标），由玩家拍板。"""
+        ai = ScriptedAI()
+        ai.wolf_target = 5      # 队友想刀 5 号，与玩家的指刀不同
+        ai.witch = {5: {"save": False}}
+        g = make_game(STD_ROLES, human_seat=1, ai=ai)
+        g.advance()
+        self.assertEqual(g.s["need"]["step"], "nominate")
+        res = submit(g, {"target": 4})
+        chat_events = [e for e in res["events"] if e.get("kind") == "wolf_chat"]
+        self.assertEqual([e["seat"] for e in chat_events], [2, 3])
+        need = g.s["need"]
+        self.assertEqual(need["type"], "wolf_kill")
+        self.assertEqual(need["step"], "final")
+        self.assertEqual(need["seat"], 1)
+        self.assertEqual(need["nominee"], 4)             # 前端据此预选玩家的指刀
+        self.assertEqual(need["suggestions"], {2: 5, 3: 5})
+        self.assertTrue(g.player(4)["alive"])
+        self.assertTrue(g.player(5)["alive"])
+        self.assertIsNone(g.s["night_state"]["wolf_target"])
+        # 玩家坚持指刀：最终仍刀 4 号
+        submit(g, {"target": 4})
+        self.assertFalse(g.player(4)["alive"])
+        rec = g.s["nights"][0]
+        self.assertEqual(rec["wolf_nominee"], 4)
+        self.assertEqual(rec["wolf_target"], 4)
+        self.assertEqual(rec["wolf_votes"], [{"from": 2, "to": 5}, {"from": 3, "to": 5}])
+        self.assertIn("你的指刀：1号→4号", g._build_review()["text"])
+
+    def test_human_wolf_disagree_override(self):
+        """分歧时玩家可以在最终卡片改选 AI 队友建议的目标。"""
+        ai = ScriptedAI()
+        ai.wolf_target = 5
+        ai.witch = {5: {"save": False}}
+        g = make_game(STD_ROLES, human_seat=1, ai=ai)
+        g.advance()
+        submit(g, {"target": 4})
+        need = g.s["need"]
+        self.assertEqual((need["step"], need["nominee"]), ("final", 4))
+        submit(g, {"target": 5})
+        self.assertFalse(g.player(5)["alive"])
+        self.assertTrue(g.player(4)["alive"])
+        rec = g.s["nights"][0]
+        self.assertEqual((rec["wolf_nominee"], rec["wolf_target"]), (4, 5))
+        self.assertEqual(rec["wolf_votes"], [{"from": 2, "to": 5}, {"from": 3, "to": 5}])
+
+    def test_human_last_wolf_single_step(self):
+        """只剩人类一只狼（狼队友全出局）：没有队友可表态，保持一步选择。"""
+        ai = ScriptedAI()
+        ai.wolf_target = 4
+        ai.witch = {5: {"save": False}}
+        g = make_game(STD_ROLES, human_seat=1, ai=ai)
+        for seat in (2, 3):
+            p = g.player(seat)
+            p["alive"] = False
+            p["death"] = {"round": 0, "phase": "night", "causes": ["wolf"]}
+        res = g.advance()
+        need = g.s["need"]
+        self.assertEqual((need["type"], need["step"], need["seat"]), ("wolf_kill", "final", 1))
+        self.assertEqual(need["mates"], [])
+        self.assertIsNone(need["nominee"])
+        self.assertEqual(need["suggestions"], {})
+        submit(g, {"target": 4})
+        self.assertFalse(g.player(4)["alive"])
 
     def test_human_speak_and_validation(self):
         ai = ScriptedAI()

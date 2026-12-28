@@ -1,8 +1,10 @@
 // ============================================================
 // AI 狼人杀 · 前端主逻辑（原生 ES Module）
-// 事件驱动播放：speech(TTS + RealFaceXG 口型) / narrator / vote / death / private / game_over
+// 事件驱动播放：speech(TTS + 数字人口型) / narrator / vote / death / private / game_over
+// 数字人双模式：lite=浏览器内 WebGL2 轻量渲染（/rf/game-lite.js，不占服务端人脸算力）；
+//              standard=frames.js + /preview + /chat-frames 服务端帧渲染（动态按需加载，lite 下不请求）。
 // ============================================================
-import { portrait } from '../rf/frames.js';
+import { bindFaceGestures } from './v2/faceacting.js';
 import { Presence } from './presence.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -24,6 +26,19 @@ let selectedThinking = null;
 let speakDraft = '';
 let rec = null;              // 正在录音（语音输入）
 let soundOn = true;
+// 音量：0–1 应用到播放链路唯一的 masterGain；以 0–100 的整数百分比存到 localStorage，
+// 旧版 / V2 同源共用同一个键，切换版本或刷新后保持。
+const VOLUME_KEY = 'werewolf.volume';
+const clampVolume = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1; };
+function storedVolume() {
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY);
+    if (raw === null || raw === '') return 1;
+    const n = Number(raw);
+    return Number.isFinite(n) ? clampVolume(n / 100) : 1;
+  } catch (e) { return 1; }
+}
+let volume = storedVolume();
 let ttsAvailable = false;
 let faceReady = false;
 
@@ -48,9 +63,12 @@ let playEpoch = 0;            // 播放代际：自爆打断 / 换局时 +1，�
 // 当前人类操作 UI 状态
 let ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
 
-// 赛后 VIP 评选 UI 状态
+// 赛后评选（本局 VIP + 本局背锅侠）UI 状态
 let vipPick = null;
+let scapegoatPick = null;
 let vipBusy = false;
+let vipWatching = false;      // 正在轮询赛后评选进度（AI 后台同时投票 / 等待其他玩家投票）
+let vipWatchTimer = 0;
 
 // 状态页在线统计：页面可见时每 10 秒上报心跳
 const presence = new Presence();
@@ -121,7 +139,7 @@ const audio = {
       const AC = window.AudioContext || window.webkitAudioContext;
       audioCtx = new AC();
       masterGain = audioCtx.createGain();
-      masterGain.gain.value = 1.0;
+      masterGain.gain.value = volume;
       masterGain.connect(audioCtx.destination);
     }
     if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
@@ -129,49 +147,151 @@ const audio = {
   },
 };
 
+// ---- 轻量数字人（RealFaceXG realface-live/game.js → /rf/game-lite.js）----
+// 浏览器内 WebGL2 渲染口型 / 眨眼 / 表情，不占用服务端 LivePortrait 人脸算力，可水平扩展到海量并发。
+// /api/health 的 face.mode 决定默认模式（lite=浏览器渲染，standard=服务端帧渲染，off=关闭）；
+// 地址栏 ?face=lite / ?face=standard 可强制覆盖（标准模式需要服务端 face worker 在线）。
+const LITE_MODULE_URL = '../rf/game-lite.js';
+const STANDARD_MODULE_URL = '../rf/frames.js';
+let liteModulePromise = null;
+function loadLiteModule() {
+  if (!liteModulePromise) {
+    liteModulePromise = import(LITE_MODULE_URL).catch((e) => { liteModulePromise = null; throw e; });
+  }
+  return liteModulePromise;
+}
+let standardModulePromise = null;
+function loadStandardModule() {
+  if (!standardModulePromise) {
+    standardModulePromise = import(STANDARD_MODULE_URL).catch((e) => { standardModulePromise = null; throw e; });
+  }
+  return standardModulePromise;
+}
+function faceModeOverride() {
+  try {
+    const q = new URLSearchParams(location.search).get('face');
+    if (q === 'lite' || q === 'standard') return q;
+  } catch (e) {}
+  return null;
+}
+
 const face = {
   person: null,
   renderer: null,
   canvas: null,
   caption: null,
   photo: null,
+  frame: null,
   inited: false,
+  mode: null,        // 'lite' | 'standard'
+  ready: null,       // buildRenderer() 的 Promise
+  hintShown: false,
+  hintTimer: 0,
   init() {
     if (this.inited) return;
+    this.inited = true;
     this.canvas = $('#stage-face');
     this.caption = $('#frame-caption');
     this.photo = $('#stage-photo');
-    this.renderer = portrait(
-      this.canvas,
-      this.caption,
-      () => ({
-        person: this.person || (state && state.human && state.human.char) || 'linzhixia',
-        strength: 0.72,
-        yaw: 0,
-        pitch: 0,
-        gaze: 'camera',
-        vergence: 0,
-      }),
-      (msg) => { console.warn('[face]', msg); },
-      null,
-      () => true,
-      () => {},
-    );
-    this.inited = true;
+    this.frame = $('#stage-frame');
+    // 手势：轻量版仅点眼睛闭眼 / 点脸微笑 / 双击回正（无拖拽转头）；标准版保持原样不响应
+    if (this.frame) {
+      bindFaceGestures(this.frame, {
+        canvas: this.canvas,
+        getPerson: () => this.person || (state && state.human && state.human.char) || 'linzhixia',
+        getPose: () => ({ yaw: 0, pitch: 0 }),
+        isEnabled: () => !!faceReady && this.mode === 'lite',
+        canDrag: () => false,
+        setPose: () => {},
+        onReset: () => {
+          try { this.renderer.manual('reset', performance.now()); } catch (e) {}
+          toast('已回正', false, 1100);
+        },
+        onTap: (part) => {
+          try { this.renderer.tap(part, performance.now()); } catch (e) {}
+          if (part === 'left' || part === 'right') toast(`已闭${part === 'left' ? '左' : '右'}眼 · 再点一次睁开`, false, 1100);
+          else toast('已微笑 · 再点一次恢复', false, 1100);
+        },
+      });
+    }
+    this.ready = this.buildRenderer();
+  },
+  // 创建渲染器：health.face.mode === 'lite' 走浏览器内轻量渲染（../rf/game-lite.js + assets/lite-faces/<id>.json），
+  // 否则沿用 frames.js + /preview + /chat-frames 的服务端渲染。
+  async buildRenderer() {
+    let mode = faceModeOverride();
+    if (!mode && !health) { try { await refreshHealth(); } catch (e) {} }
+    mode = mode || (health && health.face && health.face.mode) || 'standard';
+    this.mode = mode === 'lite' ? 'lite' : 'standard';
+    if (this.frame) this.frame.dataset.faceMode = this.mode;
+    if (this.mode === 'lite') {
+      try {
+        const mod = await loadLiteModule();
+        if (!mod || !mod.supportsLite()) throw new Error('当前浏览器不支持 WebGL2');
+        // 素材按需从 assets/lite-faces/<id>.json 加载并缓存（相对页面 URL，兼容 8082 子路径反代）。
+        this.renderer = mod.createGameLite({
+          canvas: this.canvas,
+          getPerson: () => this.person || (state && state.human && state.human.char) || 'linzhixia',
+          isVisible: () => true,
+          getAudio: () => (audioCtx && masterGain ? { context: audioCtx, output: masterGain } : null),
+          faceBase: 'assets/lite-faces/',
+          report: (msg) => { console.warn('[face:lite]', msg); },
+        });
+        if (this.frame) { this.frame.classList.remove('turnable'); this.frame.classList.add('lite-face'); }
+        console.info('[face] 轻量数字人：浏览器内 WebGL2 渲染（不占用服务端人脸算力）');
+      } catch (e) {
+        console.warn('[face] 轻量数字人初始化失败，保留静态头像兜底', e);
+        this.renderer = null;
+      }
+    } else {
+      try {
+        const mod = await loadStandardModule();
+        this.renderer = mod.portrait(
+          this.canvas,
+          this.caption,
+          () => ({
+            person: this.person || (state && state.human && state.human.char) || 'linzhixia',
+            strength: 0.72,
+            yaw: 0,
+            pitch: 0,
+            gaze: 'camera',
+            vergence: 0,
+          }),
+          (msg) => { console.warn('[face]', msg); },
+          null,
+          () => true,
+          () => {},
+        );
+      } catch (e) {
+        console.warn('[face] 标准数字人初始化失败，保留静态头像兜底', e);
+        this.renderer = null;
+      }
+    }
+    this.refreshPreview();
+  },
+  maybeHint() {
+    if (this.hintShown || this.mode !== 'lite') return;
+    const el = $('#stage-face-hint');
+    if (!el) return;
+    this.hintShown = true;
+    el.hidden = false;
+    clearTimeout(this.hintTimer);
+    this.hintTimer = setTimeout(() => { el.hidden = true; }, 4600);
   },
   show(char) {
     if (!char) return;
     this.init();
     this.photo.hidden = false;
     this.photo.src = `assets/portraits/${char}.png`;
-    if (this.person === char) return;
+    if (this.person === char) { this.refreshPreview(); return; }
     this.person = char;
-    try { this.renderer.stop(); } catch (e) {}
-    if (faceReady) { try { this.renderer.preview(); } catch (e) {} }
+    try { this.renderer?.stop(); } catch (e) {}
+    if (faceReady) { try { this.renderer?.preview(); } catch (e) {} }
     this.canvas.dataset.person = char;
+    this.maybeHint();
   },
   refreshPreview() {
-    if (!this.inited || !faceReady) return;
+    if (!this.inited || !faceReady || !this.renderer) return;
     try { this.renderer.preview(); } catch (e) {}
   },
 };
@@ -329,7 +449,10 @@ async function streamPCM(ev, pb, withFrames) {
 
   if (withFrames) {
     face.init();
+    // 渲染器是动态 import 的（lite: ../rf/game-lite.js / standard: ../rf/frames.js），等它就绪再开这一句
+    try { await face.ready; } catch (e) {}
     try {
+      if (!face.renderer) throw new Error('face renderer unavailable');
       face.renderer.start(proxy);
       rendererStarted = true;
       const loop = () => {
@@ -490,7 +613,7 @@ function renderLlmRow() {
   const llms = (meta.llms && meta.llms.length) ? meta.llms : [];
   selectedLlm = meta.default_llm || (llms[0] && llms[0].id) || null;
   if (llms.length && !llms.some((x) => x.id === selectedLlm)) selectedLlm = llms[0].id;
-  selectedThinking = meta.default_thinking || 'medium';
+  selectedThinking = meta.default_thinking || 'high';
   const row = $('#llm-row');
   if (!row) return;
   row.innerHTML = '';
@@ -523,7 +646,7 @@ function renderThinkRow() {
   const opts = (meta && meta.thinking_options) || [];
   if (!cur || !cur.thinking || !opts.length) { row.hidden = true; row.innerHTML = ''; return; }
   row.hidden = false;
-  const def = meta.default_thinking || 'medium';
+  const def = meta.default_thinking || 'high';
   row.innerHTML = `<span class="think-label">思考强度</span>` + opts.map((o) => `
     <button type="button" class="think-pill${o.id === selectedThinking ? ' selected' : ''}" data-think="${escapeHtml(o.id)}" title="${escapeHtml(o.desc || '')}">
       ${escapeHtml(o.name)}${o.id === def ? ' · 默认' : ''}
@@ -594,6 +717,7 @@ function renderServices() {
   const engines = Array.isArray(h.llms) ? h.llms : [];
   const ttsOk = !!(h.tts && h.tts.available && h.tts.enabled !== false);
   const f = h.face || {};
+  const fLite = f.mode === 'lite';   // 轻量版：浏览器内 WebGL2 渲染，服务端不跑 LivePortrait worker
   const asr = h.asr || {};
   const llmRows = engines.length
     ? engines.map((e) => `<div class="svc"><span class="dot ${e.ok ? 'ok' : 'bad'}"></span>${escapeHtml(e.name || e.id)}<b>${e.ok ? '在线' : '离线'}</b></div>`).join('')
@@ -606,7 +730,7 @@ function renderServices() {
     <div class="svc"><span class="dot ${asr.ready ? 'ok' : (asr.alive ? 'wait' : 'bad')}"></span>
       语音识别<b>${asrTxt}</b></div>
     <div class="svc"><span class="dot ${f.ready ? 'ok' : (f.alive ? 'wait' : 'bad')}"></span>
-      RealFaceXG<b>${f.ready ? '数字人 · 就绪' : (f.alive ? '加载中…' : '未启动')}</b></div>`;
+      ${fLite ? '轻量数字人' : 'RealFaceXG'}<b>${f.ready ? (fLite ? '浏览器渲染' : '数字人 · 就绪') : (f.alive ? '加载中…' : '未启动')}</b></div>`;
 }
 
 async function refreshHealth() {
@@ -628,6 +752,26 @@ async function refreshHealth() {
 function updateSoundBtn() {
   const btn = $('#btn-sound');
   if (btn) btn.textContent = soundOn ? '🔊 声音' : '🔇 静音';
+}
+
+function syncVolumeUI() {
+  const pct = Math.round(volume * 100);
+  $$('[data-volume]').forEach((el) => {
+    if (el.value !== String(pct)) el.value = String(pct);
+    el.setAttribute('aria-valuetext', pct + '%');
+  });
+  $$('[data-volume-value]').forEach((el) => { el.textContent = pct + '%'; });
+}
+
+function setVolume(percent, persist = true) {
+  const n = Number(percent);
+  if (!Number.isFinite(n)) return;
+  volume = clampVolume(n / 100);
+  if (masterGain && audioCtx) masterGain.gain.value = volume;
+  if (persist) {
+    try { localStorage.setItem(VOLUME_KEY, String(Math.round(volume * 100))); } catch (e) {}
+  }
+  syncVolumeUI();
 }
 
 // ------------------------------ 开局 / 恢复 ------------------------------
@@ -669,7 +813,9 @@ function resetGameView() {
   voteChips = new Map();
   ui = { type: null, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
   vipPick = null;
+  scapegoatPick = null;
   vipBusy = false;
+  stopVipWatch();
   submitting = false;
   serverBusy = false;
   lastEvId = 0;
@@ -683,7 +829,9 @@ function resetGameView() {
   if (endVip) { endVip.hidden = true; endVip.innerHTML = ''; }
   face.person = null;
   cancelRecording();
-  if (face.inited) { try { face.renderer.stop(); } catch (e) {} }
+  if (face.inited) { try { face.renderer?.stop(); } catch (e) {} }
+  const hint = $('#stage-face-hint');
+  if (hint) hint.hidden = true;
   $('#seats').innerHTML = '';
   if ($('#draft-wrap')) $('#draft-wrap').hidden = true;
   $('#log').innerHTML = '';
@@ -699,7 +847,8 @@ function resetGameView() {
   const sp = $('#stage-photo');
   sp.hidden = true;
   sp.removeAttribute('src');
-  $('#stage-face').getContext('2d')?.clearRect(0, 0, 448, 448);
+  // 轻量版画布由 WebGL2 持有，不能取 2d 上下文（取了会锁死 canvas）；模式未定前也不碰。
+  if (face.mode === 'standard') $('#stage-face').getContext('2d')?.clearRect(0, 0, 448, 448);
 }
 
 function enterGameScreen() {
@@ -1042,6 +1191,10 @@ async function handleEvent(ev) {
     case 'hunter_shot': return;
     case 'idiot_reveal': return handleIdiotReveal(ev);
     case 'explode': return handleExplode(ev);
+    case 'sheriff_signup': case 'sheriff_withdraw': case 'sheriff_order': return handleSheriffRefresh(ev);
+    case 'sheriff_elected': return handleSheriffElected(ev);
+    case 'sheriff_lost': return handleSheriffLost(ev);
+    case 'sheriff_transfer': return handleSheriffTransfer(ev);
     case 'private': return handlePrivate(ev);
     case 'game_over': return;
     default: return;
@@ -1061,7 +1214,8 @@ async function handleNarrator(ev) {
 }
 
 function speechLogLine(ev) {
-  const labels = { speech: '发言', pk: 'PK发言', last_words: '遗言', hunter_shot: '猎人宣言' };
+  const labels = { speech: '发言', pk: 'PK发言', last_words: '遗言', hunter_shot: '猎人宣言',
+    sheriff: '警上发言', sheriff_pk: '警长PK发言' };
   if (ev.kind === 'wolf_chat') return `狼队密聊 ${ev.seat}号 ${ev.name}：${ev.text}`;
   const label = ev.kind === 'hunter_shot' && ev.rname ? `${ev.rname}宣言` : (labels[ev.kind] || '发言');
   return `第${ev.round}天 ${label} ${ev.seat}号 ${ev.name}：${ev.text}`;
@@ -1073,7 +1227,8 @@ async function handleSpeech(ev) {
   const el = seatEl(ev.seat);
   if (el) el.classList.add('is-speaking');
   face.show(ev.char);
-  const tagMap = { speech: '正在发言', pk: 'PK 发言', last_words: '遗言', hunter_shot: '猎人宣言', wolf_chat: '狼人密语' };
+  const tagMap = { speech: '正在发言', pk: 'PK 发言', last_words: '遗言', hunter_shot: '猎人宣言', wolf_chat: '狼人密语',
+    sheriff: '警上发言', sheriff_pk: '警长PK发言' };
   const tag = ev.kind === 'hunter_shot' && ev.rname ? `${ev.rname}宣言` : (tagMap[ev.kind] || '正在发言');
   setStageMeta(`${ev.seat}号`, ev.name + (ev.mine ? '（你）' : ''), tag);
   setBubble(ev.text, ev.kind === 'wolf_chat' ? 'whisper' : '');
@@ -1121,8 +1276,53 @@ async function handleVote(ev) {
   for (const v of ev.votes || []) voteChips.set(v.from, v.to);
   showVoteChips();
   const parts = (ev.votes || []).map((v) => (v.to ? `${v.from}号→${v.to}号` : `${v.from}号弃票`));
-  appendLog(`第${ev.round}天${ev.pk ? ' PK ' : ''}投票：${parts.join('，')}`, 'l-vote');
+  const label = ev.sheriff
+    ? (ev.pk ? '第1天 警长 PK 投票' : '第1天 警长投票')
+    : `第${ev.round}天${ev.pk ? ' PK ' : ''}投票`;
+  appendLog(`${label}：${parts.join('，')}`, 'l-vote');
   await waitSkip(1500);
+}
+
+// 警长竞选事件：座次徽标状态由 state 同步（含警长卸任 / 移交 / 撕毁）
+async function handleSheriffRefresh(ev) {
+  if (ev && ev.type === 'sheriff_signup' && state && state.sheriff) {
+    state.sheriff.candidates = ev.candidates || [];
+  }
+  syncSeatsFromState();
+}
+
+async function handleSheriffElected(ev) {
+  if (state) {
+    if (!state.sheriff) state.sheriff = {};
+    state.sheriff.seat = ev.seat;
+    const p = state.seats.find((x) => x.seat === ev.seat);
+    if (p) p.sheriff = true;
+  }
+  const el = seatEl(ev.seat);
+  if (el) el.classList.add('is-sheriff');
+  setStageMeta(`${ev.seat}号`, ev.name || seatName(ev.seat), '👮 当选警长');
+  await waitSkip(500);
+}
+
+async function handleSheriffLost(ev) {
+  if (state && state.sheriff) state.sheriff.seat = null;
+  $$('.seat').forEach((el) => el.classList.remove('is-sheriff'));
+  await waitSkip(300);
+}
+
+async function handleSheriffTransfer(ev) {
+  $$('.seat').forEach((el) => el.classList.remove('is-sheriff'));
+  if (state) {
+    if (!state.sheriff) state.sheriff = {};
+    state.sheriff.seat = ev.to || null;
+    for (const p of state.seats) p.sheriff = (p.seat === ev.to);
+  }
+  if (ev.to) {
+    const el = seatEl(ev.to);
+    if (el) el.classList.add('is-sheriff');
+  }
+  syncSeatsFromState();
+  await waitSkip(500);
 }
 
 function handlePrivate(ev) {
@@ -1147,6 +1347,7 @@ function classifyLogLine(line) {
   if (line.startsWith('[')) return 'l-narrator';
   if (line.includes('自爆')) return 'l-explode';
   if (line.includes('投票')) return 'l-vote';
+  if (line.includes('警长') || line.includes('上警') || line.includes('退水')) return 'l-vote';
   return '';
 }
 
@@ -1192,6 +1393,7 @@ function buildSeats() {
 
         <span class="seat-num">${p.seat}</span>
         ${p.human ? '<span class="seat-you">你</span>' : ''}
+        <span class="seat-sheriff">👮 警长</span>
         <span class="seat-dead-tag">出局</span>
       </div>
       <div class="seat-name">${escapeHtml(p.name)}</div>
@@ -1211,6 +1413,7 @@ function syncSeatsFromState() {
     el.classList.toggle('is-human', !!p.human);
     el.classList.toggle('is-dead', !p.alive);
     el.classList.toggle('is-idiot', !!p.idiot_revealed);
+    el.classList.toggle('is-sheriff', !!p.sheriff);
     if (p.role) {
       el.classList.add('is-revealed');
       const roleEl = $('.seat-role', el);
@@ -1232,6 +1435,10 @@ function renderHud() {
     if (llm) txt += ` · ${llm.short || llm.name} AI`;
     const th = ((meta && meta.thinking_options) || []).find((o) => o.id === state.thinking);
     if (llm && th) txt += ` · 思考${th.name}`;
+    if (state.sheriff && state.sheriff.enabled) {
+      if (state.sheriff.seat) txt += ` · 👮${state.sheriff.seat}号警长`;
+      else if (state.sheriff.status === 'lost') txt += ' · 警徽流失';
+    }
     tb.textContent = txt;
   }
   const rv = $('#btn-review');
@@ -1280,6 +1487,7 @@ function renderMeCard() {
         <div class="me-name">${escapeHtml(h.name)}${h.alive ? '' : ' · 出局'}</div>
         <div class="me-seat">${h.seat}号 · 你 · ${escapeHtml(c.job || '')}</div>
         <span class="role-badge ${campClass(h.role)}">${escapeHtml(h.role_name)}</span>
+        ${h.sheriff ? '<span class="role-badge sheriff-badge">👮 警长</span>' : ''}
       </div>
     </div>
     <div class="me-desc">${escapeHtml(h.role_short || h.role_desc || '')}</div>
@@ -1356,6 +1564,14 @@ function appendSpeechText(cur, add, max) {
   return chars.length > max ? chars.slice(0, max).join('') : out;
 }
 
+// ASR 术语校准提示：把后端返回的 fixes（[{from,to}]）拼成「饮水→银水、冤家→预言家」
+function asrFixText(fixes, n = 3) {
+  if (!Array.isArray(fixes) || !fixes.length) return '';
+  const parts = fixes.slice(0, n).map((f) => `${String(f.from || '').trim()}→${String(f.to || '').trim()}`);
+  const more = fixes.length > n ? ` 等 ${fixes.length} 处` : '';
+  return parts.join('、') + more;
+}
+
 async function toggleMic(input, max, refresh) {
   if (rec) { try { rec.mr.stop(); } catch (e) {} return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
@@ -1397,19 +1613,21 @@ async function toggleMic(input, max, refresh) {
       const blob = new Blob(cur.chunks, { type: mime || 'audio/webm' });
       const pcm = await blobToPcm16k(blob);
       if (!pcm || pcm.byteLength < 6400) throw new Error('录音太短');
-      const resp = await fetch('api/asr', {
+      const resp = await fetch(`api/asr${sid ? `?sid=${encodeURIComponent(sid)}` : ''}`, {
         method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm,
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || data.error) throw new Error(data.error || '识别失败');
       const text = String(data.text || '').trim();
       if (!text) { toast('没有听清你的话，请再说一次', true); return; }
+      const fixTxt = asrFixText(data.fixes);
       const merged = appendSpeechText((input && input.isConnected) ? input.value : speakDraft, text, max || 200);
       speakDraft = merged;
       persistDraft();
       if (input && input.isConnected) { input.value = merged; if (refresh) refresh(); }
       else renderDraftBox();
-      toast(`已识别：${text.slice(0, 40)}${text.length > 40 ? '…' : ''}`, false, 1800);
+      toast(`已识别：${text.slice(0, 40)}${text.length > 40 ? '…' : ''}${fixTxt ? `（已校准：${fixTxt}）` : ''}`,
+        false, fixTxt ? 2600 : 1800);
     } catch (e) {
       toast('语音识别失败：' + (e && e.message ? e.message : e), true);
     } finally {
@@ -1485,8 +1703,8 @@ function seatCandHtml(cands, opts = {}) {
 }
 
 function confirmReady() {
-  if (ui.type === 'vote' || ui.type === 'wolf_kill' || ui.type === 'seer_check') return ui.pick != null;
-  if (ui.type === 'hunter_shoot' || ui.type === 'guard') return ui.pick != null || ui.skipPicked;
+  if (ui.type === 'vote' || ui.type === 'wolf_kill' || ui.type === 'seer_check' || ui.type === 'sheriff_vote') return ui.pick != null;
+  if (ui.type === 'hunter_shoot' || ui.type === 'guard' || ui.type === 'sheriff_transfer') return ui.pick != null || ui.skipPicked;
   if (ui.type === 'witch') {
     if (ui.witchMode === 'save') return true;
     if (ui.witchMode === 'poison') return ui.witchPoison != null;
@@ -1518,6 +1736,8 @@ function refreshPickUI() {
   if (noneBtn) noneBtn.classList.toggle('picked', !!ui.skipPicked);
   const guardNone = $('[data-act="guard-none"]');
   if (guardNone) guardNone.classList.toggle('picked', !!ui.skipPicked);
+  const tearBtn = $('[data-act="sheriff-tear"]');
+  if (tearBtn) tearBtn.classList.toggle('picked', !!ui.skipPicked);
 }
 
 function pickCandidate(seat) {
@@ -1547,6 +1767,11 @@ function renderNeed(n) {
   ui = { type: n.type, candidates: [], pick: null, skipPicked: false, witchMode: 'none', witchPoison: null };
   if (n.type === 'speak') return renderSpeakNeed(n);
   if (n.type === 'vote') renderVoteNeed(n);
+  else if (n.type === 'sheriff_vote') renderSheriffVoteNeed(n);
+  else if (n.type === 'sheriff_signup') renderSheriffSignupNeed(n);
+  else if (n.type === 'sheriff_withdraw') renderSheriffWithdrawNeed(n);
+  else if (n.type === 'sheriff_order') renderSheriffOrderNeed(n);
+  else if (n.type === 'sheriff_transfer') renderSheriffTransferNeed(n);
   else if (n.type === 'wolf_kill') renderWolfNeed(n);
   else if (n.type === 'seer_check') renderSeerNeed(n);
   else if (n.type === 'witch') renderWitchNeed(n);
@@ -1563,9 +1788,13 @@ function renderSpeakNeed(n) {
     speech: '结合前面的发言与你的身份，说出你的判断。',
     pk: '用简短有力的话争取其他玩家改票。',
     last_words: '你已出局，可以公布身份、留下判断或关键信息。',
+    sheriff: '第1天警长竞选：说明你为什么适合当警长（真预言家请报查验与警徽流；狼人可以悍跳）。',
+    sheriff_pk: '警长竞选平票 PK：简短有力地说明为什么该选你当警长。',
   };
   const explodeHint = (state && state.can_explode && n.kind !== 'last_words')
-    ? '；你是狼人：白天发言阶段可随时点右上角「💥 自爆」——亮明身份出局，当天剩余发言与投票立即终止，直接进入黑夜'
+    ? (n.kind === 'sheriff' || n.kind === 'sheriff_pk'
+        ? '；你是狼人：警上发言阶段也可以点右上角「💥 自爆」——警长竞选立即终止、警徽流失，公布死讯后直接进入黑夜'
+        : '；你是狼人：白天发言阶段可随时点右上角「💥 自爆」——亮明身份出局，当天剩余发言与投票立即终止，直接进入黑夜')
     : '';
   $('#dock').innerHTML = `<div class="dock-need">
     <div class="need-head">
@@ -1624,34 +1853,151 @@ function renderVoteNeed(n) {
   markSelectable(n.candidates);
 }
 
-function renderWolfNeed(n) {
-  const sug = n.suggestions || {};
-  const votes = Object.entries(sug);
-  const mates = n.mates || [];
-  const bits = [];
-  if (mates.length) bits.push('狼队友：' + mates.map((m) => `${m}号 ${seatName(m)}`).join('、'));
-  if (votes.length) bits.push('队友建议：' + votes.map(([seat, target]) => `${seat}号 → ${target}号`).join('，'));
-  if (n.self_kill_allowed) bits.push('可以袭击狼队友或自己（自刀）');
-  const sugText = bits.length ? bits.join('；') : '选择今晚要袭击的玩家。';
-  const tags = {};
-  for (const [seat, target] of votes) {
-    tags[target] = tags[target] ? `${tags[target]}·${seat}号` : `${seat}号建议`;
-  }
-  for (const m of mates) tags[m] = tags[m] ? `${tags[m]}·自刀` : '自刀';
+// ------------------------------ 警长竞选（上警）-----------------------------
+function renderSheriffSignupNeed(n) {
   $('#dock').innerHTML = `<div class="dock-need">
     <div class="need-head">
-      <span class="need-title">${escapeHtml(n.prompt || '狼人请睁眼')}</span>
-      <span class="need-desc">${escapeHtml(sugText)}</span>
+      <span class="need-title">${escapeHtml(n.prompt || '是否上警竞选警长？')}</span>
+      <span class="need-desc">警长放逐投票 1.5 票，并决定每天的发言顺序；出局时可移交警徽或撕毁警徽。</span>
     </div>
-    <div class="cand-grid">${seatCandHtml(n.candidates, { tags })}</div>
+    <div class="dock-options">
+      <span class="dock-hint">${escapeHtml(n.desc || '')}</span>
+    </div>
     <div class="dock-actions">
-      <span class="dock-hint">已选择：<b id="pick-label">未选择</b>（你的决定为狼队最终决定）</span>
+      <span class="dock-hint">现在选择：</span>
       <div class="dock-btns">
-        <button type="button" class="primary-btn small" id="need-confirm" disabled>确认袭击</button>
+        <button type="button" class="opt-btn" data-act="sheriff-no">不上警（留在警下投票）</button>
+        <button type="button" class="primary-btn small" data-act="sheriff-yes">上警竞选</button>
+      </div>
+    </div>
+  </div>`;
+  clearSeatHighlights();
+  renderDraftBox();
+}
+
+function renderSheriffWithdrawNeed(n) {
+  $('#dock').innerHTML = `<div class="dock-need">
+    <div class="need-head">
+      <span class="need-title">${escapeHtml(n.prompt || '是否退水（退出警长竞选）？')}</span>
+      <span class="need-desc">${escapeHtml(n.desc || '退水后不再参与警长竞选，也不参与警长投票。')}</span>
+    </div>
+    <div class="dock-actions">
+      <span class="dock-hint">警上发言已经结束：</span>
+      <div class="dock-btns">
+        <button type="button" class="opt-btn" data-act="sheriff-withdraw">退水</button>
+        <button type="button" class="primary-btn small" data-act="sheriff-stay">坚持竞选</button>
+      </div>
+    </div>
+  </div>`;
+  clearSeatHighlights();
+  renderDraftBox();
+}
+
+function renderSheriffVoteNeed(n) {
+  const desc = n.pk
+    ? '警长 PK 投票：平票候选人二选一（不可弃票）。'
+    : '把警徽投给你认为适合当警长的人（可弃票）；警长放逐投票计 1.5 票。';
+  $('#dock').innerHTML = `<div class="dock-need">
+    <div class="need-head">
+      <span class="need-title">${escapeHtml(n.prompt || '投票选出警长')}</span>
+      <span class="need-desc">${desc}</span>
+    </div>
+    <div class="cand-grid">${seatCandHtml(n.candidates)}</div>
+    <div class="dock-actions">
+      <span class="dock-hint">已选择：<b id="pick-label">未选择</b></span>
+      <div class="dock-btns">
+        ${n.allow_abstain ? '<button type="button" class="opt-btn" data-act="abstain">弃票</button>' : ''}
+        <button type="button" class="primary-btn small" id="need-confirm" disabled>确认投票</button>
       </div>
     </div>
   </div>`;
   markSelectable(n.candidates);
+}
+
+function renderSheriffOrderNeed(n) {
+  $('#dock').innerHTML = `<div class="dock-need">
+    <div class="need-head">
+      <span class="need-title">${escapeHtml(n.prompt || '你是警长：今天从警左还是警右开始发言？')}</span>
+      <span class="need-desc">${escapeHtml(n.desc || '')}</span>
+    </div>
+    <div class="dock-actions">
+      <span class="dock-hint">你是 ${n.seat || ''}号 警长：由你决定今天的发言顺序，你最后发言。</span>
+      <div class="dock-btns">
+        <button type="button" class="opt-btn" data-act="sheriff-left">警左（下一位开始）</button>
+        <button type="button" class="opt-btn" data-act="sheriff-right">警右（上一位开始）</button>
+      </div>
+    </div>
+  </div>`;
+  clearSeatHighlights();
+  renderDraftBox();
+}
+
+function renderSheriffTransferNeed(n) {
+  $('#dock').innerHTML = `<div class="dock-need">
+    <div class="need-head">
+      <span class="need-title">${escapeHtml(n.prompt || '你是警长，已经出局：把警徽移交给谁，还是撕毁？')}</span>
+      <span class="need-desc">${escapeHtml(n.desc || '')}</span>
+    </div>
+    <div class="cand-grid">${seatCandHtml(n.candidates)}</div>
+    <div class="dock-actions">
+      <span class="dock-hint">已选择：<b id="pick-label">未选择</b>（选「撕毁警徽」则本局不再有警长）</span>
+      <div class="dock-btns">
+        <button type="button" class="opt-btn" data-act="sheriff-tear">撕毁警徽</button>
+        <button type="button" class="primary-btn small" id="need-confirm" disabled>确认移交</button>
+      </div>
+    </div>
+  </div>`;
+  markSelectable(n.candidates);
+  refreshPickUI();
+}
+
+function renderWolfNeed(n) {
+  const isNominate = n.step === 'nominate';
+  const sug = n.suggestions || {};
+  const votes = Object.entries(sug);
+  const mates = n.mates || [];
+  const bits = [];
+  const tags = {};
+  if (isNominate) {
+    if (mates.length) bits.push('狼队友：' + mates.map((m) => `${m}号 ${seatName(m)}`).join('、'));
+    bits.push('先选出你想刀的人，队友随后发表意见');
+    if (n.self_kill_allowed) bits.push('可以刀狼队友或自己（自刀）');
+    for (const m of mates) tags[m] = tags[m] ? `${tags[m]}·队友` : '队友';
+    if (n.self_kill_allowed) tags[n.seat] = tags[n.seat] ? `${tags[n.seat]}·你自己` : '你自己';
+  } else {
+    if (n.nominee != null) bits.push(`你指刀：${n.nominee}号 ${seatName(n.nominee)}`);
+    if (mates.length) bits.push('狼队友：' + mates.map((m) => `${m}号 ${seatName(m)}`).join('、'));
+    if (votes.length) bits.push('队友建议：' + votes.map(([seat, target]) => `${seat}号 → ${target}号`).join('，'));
+    if (n.self_kill_allowed) bits.push('可以袭击狼队友或自己（自刀）');
+    for (const [seat, target] of votes) {
+      tags[target] = tags[target] ? `${tags[target]}·${seat}号` : `${seat}号建议`;
+    }
+    if (n.nominee != null) tags[n.nominee] = tags[n.nominee] ? `${tags[n.nominee]}·你指刀` : '你指刀';
+    for (const m of mates) tags[m] = tags[m] ? `${tags[m]}·自刀` : '自刀';
+  }
+  const sugText = bits.length ? bits.join('；') : (isNominate ? '先选出你想刀的人，队友随后发表意见。' : '选择今晚要袭击的玩家。');
+  const hint = isNominate
+    ? '已选择：<b id="pick-label">未选择</b>（先指刀，队友随后发表意见）'
+    : (n.nominee != null
+        ? '已选择：<b id="pick-label">未选择</b>（默认按你的指刀，也可改选；你的决定为狼队最终决定）'
+        : '已选择：<b id="pick-label">未选择</b>（你的决定为狼队最终决定）');
+  const btnText = isNominate ? '指刀 · 提交给队友' : '确认袭击';
+  $('#dock').innerHTML = `<div class="dock-need">
+    <div class="need-head">
+      <span class="need-title">${escapeHtml(n.prompt || (isNominate ? '狼人请先指刀' : '狼人请睁眼'))}</span>
+      <span class="need-desc">${escapeHtml(sugText)}</span>
+    </div>
+    <div class="cand-grid">${seatCandHtml(n.candidates, { tags })}</div>
+    <div class="dock-actions">
+      <span class="dock-hint">${hint}</span>
+      <div class="dock-btns">
+        <button type="button" class="primary-btn small" id="need-confirm" disabled>${btnText}</button>
+      </div>
+    </div>
+  </div>`;
+  markSelectable(n.candidates);
+  if (!isNominate && n.nominee != null && n.candidates.includes(n.nominee)) ui.pick = n.nominee;
+  refreshPickUI();
 }
 
 function renderGuardNeed(n) {
@@ -1784,6 +2130,22 @@ function onDockClick(e) {
     ui.witchMode = 'none';
     ui.witchPoison = null;
     renderWitchNeed(need);
+  } else if (action === 'sheriff-yes') {
+    submitAction({ run: true });
+  } else if (action === 'sheriff-no') {
+    submitAction({ run: false });
+  } else if (action === 'sheriff-withdraw') {
+    submitAction({ withdraw: true });
+  } else if (action === 'sheriff-stay') {
+    submitAction({ withdraw: false });
+  } else if (action === 'sheriff-left') {
+    submitAction({ dir: 'left' });
+  } else if (action === 'sheriff-right') {
+    submitAction({ dir: 'right' });
+  } else if (action === 'sheriff-tear') {
+    ui.pick = null;
+    ui.skipPicked = !ui.skipPicked;
+    refreshPickUI();
   }
 }
 
@@ -1813,6 +2175,12 @@ function onDockConfirm() {
       if (ui.witchPoison == null) return;
       submitAction({ save: false, poison: ui.witchPoison });
     } else submitAction({ save: false, poison: null });
+  } else if (type === 'sheriff_vote') {
+    if (ui.pick == null) return;
+    submitAction({ target: ui.pick });
+  } else if (type === 'sheriff_transfer') {
+    if (!confirmReady()) return;
+    submitAction({ target: ui.skipPicked ? null : ui.pick });
   }
 }
 
@@ -1934,126 +2302,196 @@ function switchEndTab(tab) {
   if (pv) pv.hidden = cur !== 'review';
 }
 
-// ------------------------------ 赛后 VIP 评选 ------------------------------
+// ------------------------------ 赛后评选：本局 VIP + 本局背锅侠 ------------------------------
 function vipSeatName(seat) {
   const p = state && state.seats ? state.seats.find((x) => x.seat === seat) : null;
   return p ? p.name : '';
 }
 
+// 评选结果卡片（type: 'vip' | 'scapegoat'）
+function vipResultCard(vip, type) {
+  const sg = type === 'scapegoat';
+  const total = (vip.votes || []).length || 1;
+  const winners = new Set((sg ? vip.scapegoat_winners : vip.winners) || []);
+  const bars = ((sg ? vip.scapegoat_tally : vip.tally) || []).map((t) => {
+    const win = winners.has(t.seat);
+    const pct = Math.max(8, Math.round((t.votes / total) * 100));
+    return `<div class="vip-bar${win ? ' is-win' : ''}">
+        <span class="vip-bar-name">${win ? (sg ? '🍳 ' : '🏆 ') : ''}${t.seat}号 ${escapeHtml(t.name)}</span>
+        <span class="vip-bar-track"><i style="width:${pct}%"></i></span>
+        <span class="vip-bar-num">${t.votes} 票</span>
+      </div>`;
+  }).join('');
+  const votes = (vip.votes || []).filter((v) => !sg || v.scapegoat != null);
+  const voters = votes.map((v) => {
+    const to = sg ? v.scapegoat : v.target;
+    const toName = sg ? (v.scapegoat_name || vipSeatName(to)) : (v.target_name || vipSeatName(to));
+    const why = sg ? v.scapegoat_reason : v.reason;
+    return `<div class="vip-voter${v.human ? ' is-me' : ''}">
+        <span class="vip-voter-from">${v.seat}号 ${escapeHtml(v.name)}${v.human ? '（你）' : ''}</span>
+        <span class="vip-voter-arrow">→</span>
+        <span class="vip-voter-to">${to}号 ${escapeHtml(toName || '')}</span>
+        ${why ? `<span class="vip-voter-why">「${escapeHtml(why)}」</span>` : ''}
+      </div>`;
+  }).join('');
+  return `<div class="vip-card done${sg ? ' scapegoat' : ''}">
+      <div class="vip-title">${sg ? '🍳 本局背锅侠评选结果' : '🏆 本局 VIP 评选结果'}</div>
+      <div class="vip-winner-line">${escapeHtml((sg ? vip.scapegoat_text : vip.text) || '')}</div>
+      <div class="vip-bars">${bars}</div>
+      <div class="vip-voters-title">全体投票明细（${total} 人）</div>
+      <div class="vip-voters">${voters}</div>
+    </div>`;
+}
+
+function vipProgressHtml(vip) {
+  const voted = Math.max(0, Number(vip && vip.voted) || 0);
+  const total = Number(vip && vip.total) || (state && state.seats ? state.seats.length : 0);
+  return `已有 <b>${voted}</b> 个玩家投票` + (total ? `<span class="vip-progress-total"> / 共 ${total} 人</span>` : '');
+}
+
+// 只更新进度文字，不整卡重绘（避免打断玩家正在点选候选人）
+function applyVipProgress(vip) {
+  const el = $('#vip-progress');
+  if (el && vip && vip.status === 'voting') el.innerHTML = vipProgressHtml(vip);
+}
+
+// 赛后评选进度轮询：AI 的票在对局结束时就已在后台同时投出，这里轻量轮询 /state 刷新「已有 X 个玩家投票」，
+// 全部投完（status=done）后自动切到两张结果卡片。
+function stopVipWatch() {
+  vipWatching = false;
+  if (vipWatchTimer) { clearTimeout(vipWatchTimer); vipWatchTimer = 0; }
+}
+
+function ensureVipWatch(delay = 900) {
+  if (vipWatching) return;
+  if (!state || !state.finished || !state.vip || state.vip.status !== 'voting') return;
+  vipWatching = true;
+  const mySid = sid;
+  const tick = async () => {
+    vipWatchTimer = 0;
+    if (!vipWatching || !sid || sid !== mySid) return;
+    const r = await api('GET', `api/game/${sid}/state`);
+    if (!vipWatching || !sid || sid !== mySid) return;
+    if (r.ok && r.data && r.data.state && !r.data.error) {
+      state = r.data.state;
+      const vip = state.vip;
+      if (vip && vip.status === 'done') {
+        stopVipWatch();
+        vipBusy = false;
+        renderVip(vip);
+        toast('本局 VIP 与背锅侠评选结果已揭晓');
+        return;
+      }
+      if (vip) {
+        applyVipProgress(vip);
+        // 另一个标签页已提交 / 刷新后回到结算页：切到等待卡片（只重绘一次）
+        if (vip.human_voted && !vipBusy && !$('#vip-waiting')) {
+          vipBusy = true;
+          renderVip(vip);
+        }
+      }
+    }
+    if (vipWatching) vipWatchTimer = setTimeout(tick, 1100);
+  };
+  vipWatchTimer = setTimeout(tick, delay);
+}
+
 function renderVip(vip) {
   const el = $('#end-vip');
   if (!el) return;
-  if (!vip) { el.hidden = true; el.innerHTML = ''; return; }
+  if (!vip) { stopVipWatch(); el.hidden = true; el.innerHTML = ''; return; }
   el.hidden = false;
   if (vip.status === 'done') {
+    stopVipWatch();
     vipPick = null;
+    scapegoatPick = null;
     vipBusy = false;
-    const winners = new Set(vip.winners || []);
-    const total = (vip.votes || []).length || 1;
-    const bars = (vip.tally || []).map((t) => {
-      const win = winners.has(t.seat);
-      const pct = Math.max(8, Math.round((t.votes / total) * 100));
-      return `<div class="vip-bar${win ? ' is-win' : ''}">
-          <span class="vip-bar-name">${win ? '🏆 ' : ''}${t.seat}号 ${escapeHtml(t.name)}</span>
-          <span class="vip-bar-track"><i style="width:${pct}%"></i></span>
-          <span class="vip-bar-num">${t.votes} 票</span>
-        </div>`;
-    }).join('');
-    const voters = (vip.votes || []).map((v) => `<div class="vip-voter${v.human ? ' is-me' : ''}">
-        <span class="vip-voter-from">${v.seat}号 ${escapeHtml(v.name)}${v.human ? '（你）' : ''}</span>
-        <span class="vip-voter-arrow">→</span>
-        <span class="vip-voter-to">${v.target}号 ${escapeHtml(v.target_name || vipSeatName(v.target))}</span>
-        ${v.reason ? `<span class="vip-voter-why">「${escapeHtml(v.reason)}」</span>` : ''}
-      </div>`).join('');
-    el.innerHTML = `<div class="vip-card done">
-        <div class="vip-title">🏆 本局 VIP 评选结果</div>
-        <div class="vip-winner-line">${escapeHtml(vip.text || '')}</div>
-        <div class="vip-bars">${bars}</div>
-        <div class="vip-voters-title">全体投票明细（${total} 人）</div>
-        <div class="vip-voters">${voters}</div>
-      </div>`;
+    const hasSg = !!(vip.scapegoat_text || (vip.scapegoat_winners || []).length);
+    el.innerHTML = vipResultCard(vip, 'vip') + (hasSg ? vipResultCard(vip, 'scapegoat') : '');
     return;
   }
-  if (vipBusy) {
-    el.innerHTML = `<div class="vip-card">
-        <div class="vip-title">🏆 本局 VIP 评选</div>
-        <div class="vip-loading"><span class="spinner"></span>AI 玩家们正在投票评选本局 VIP……（需要十几秒，请稍候）</div>
+  ensureVipWatch();
+  if (vipBusy || vip.human_voted) {
+    el.innerHTML = `<div class="vip-card vip-waiting"${vip.human_voted ? ' id="vip-waiting"' : ''}>
+        <div class="vip-title">🏆 本局 VIP / 🍳 本局背锅侠 评选</div>
+        <div class="vip-loading"><span class="spinner"></span>${vip.human_voted ? '你已投出两票，正在等待其他玩家投票……' : '正在提交你的两票……'}</div>
+        <div class="vip-progress-row"><span class="vip-progress-label">实时进度</span><span class="vip-progress" id="vip-progress">${vipProgressHtml(vip)}</span></div>
       </div>`;
     return;
   }
   const cands = vip.candidates || [];
+  const candBtn = (c, kind) => {
+    const picked = kind === 'vip' ? vipPick === c.seat : scapegoatPick === c.seat;
+    return `<button type="button" class="vip-cand${kind === 'sg' ? ' sg' : ''}${picked ? ' picked' : ''}" data-${kind === 'vip' ? 'vip' : 'scapegoat'}="${c.seat}">
+        <img src="assets/thumbs/${c.char}.jpg" alt="">
+        <span class="vip-cand-name">${c.seat}号 ${escapeHtml(c.name)}</span>
+        <span class="vip-cand-role">${escapeHtml(c.role_name || '')}</span>
+      </button>`;
+  };
+  const same = vipPick != null && scapegoatPick != null && vipPick === scapegoatPick;
+  const canSubmit = vipPick != null && scapegoatPick != null && !same;
+  const hint = (vipPick != null ? `VIP：<b>${vipPick}号 ${escapeHtml(vipSeatName(vipPick))}</b>` : 'VIP：未选')
+    + ' · '
+    + (scapegoatPick != null ? `背锅侠：<b>${scapegoatPick}号 ${escapeHtml(vipSeatName(scapegoatPick))}</b>` : '背锅侠：未选')
+    + (same ? ' <span class="vip-warn">VIP 和背锅侠不能是同一人</span>' : '');
   el.innerHTML = `<div class="vip-card">
       <div class="vip-title">🏆 本局 VIP 评选 · 请投出你的一票</div>
       <div class="vip-sub">本局已结束：全体玩家（人类 + AI）再投一次票——<b>你认为这局谁玩得最好，就投给谁</b>；得票最多者当选<b>本局 VIP</b>。不能投自己。</div>
-      <div class="vip-cands">${cands.map((c) => `<button type="button" class="vip-cand${vipPick === c.seat ? ' picked' : ''}" data-vip="${c.seat}">
-          <img src="assets/thumbs/${c.char}.jpg" alt="">
-          <span class="vip-cand-name">${c.seat}号 ${escapeHtml(c.name)}</span>
-          <span class="vip-cand-role">${escapeHtml(c.role_name || '')}</span>
-        </button>`).join('')}</div>
+      <div class="vip-cands" data-kind="vip">${cands.map((c) => candBtn(c, 'vip')).join('')}</div>
+      <div class="vip-title vip-title-sg">🍳 本局背锅侠评选 · 请投出你的一票</div>
+      <div class="vip-sub">同一轮再选一位——<b>你认为这局谁玩得最差，就投给谁</b>；得票最多者当选<b>本局背锅侠</b>。不能投自己，也不能和你的 VIP 是同一人。</div>
+      <div class="vip-cands" data-kind="scapegoat">${cands.map((c) => candBtn(c, 'sg')).join('')}</div>
       <div class="vip-actions">
-        <span class="vip-hint" id="vip-hint">${vipPick != null ? `你选择投给 <b>${vipPick}号 ${escapeHtml(vipSeatName(vipPick))}</b>` : '请点击上方卡片选择你要投票的玩家'}</span>
-        <button type="button" class="primary-btn small" id="vip-submit" ${vipPick == null ? 'disabled' : ''}>投给 TA · 确认</button>
+        <span class="vip-hint" id="vip-hint">${hint}</span>
+        <button type="button" class="primary-btn small" id="vip-submit" ${canSubmit ? '' : 'disabled'}>提交两票 · 确认</button>
       </div>
+      <div class="vip-progress-row"><span class="spinner tiny"></span><span class="vip-progress-label">AI 玩家正在同步投票</span><span class="vip-progress" id="vip-progress">${vipProgressHtml(vip)}</span></div>
     </div>`;
 }
 
-// VIP 评选后端忙碌（409 busy，例如上一票仍在统计）时：轮询 state 直到出结果
-async function pollVipUntilDone() {
-  for (let i = 0; i < 160; i++) {
-    await new Promise((r) => setTimeout(r, 1500));
-    if (!sid) break;
-    const r = await api('GET', `api/game/${sid}/state`);
-    if (!r.ok || !r.data || r.data.error) continue;
-    if (r.data.state) {
-      state = r.data.state;
-      renderHud();
-      renderMeCard();
-      syncSeatsFromState();
-    }
-    const vip = state.vip;
-    if (vip && vip.status === 'done') {
-      vipBusy = false;
-      renderVip(vip);
-      toast('本局 VIP 评选结果已揭晓');
-      return;
-    }
-    if (!r.data.busy) break;   // 已不忙但仍未出结果：停止轮询，恢复投票按钮
-  }
-  vipBusy = false;
-  renderVip(state ? state.vip : null);
-}
-
 async function submitVipVote() {
-  if (!sid || !state || !state.vip || state.vip.status !== 'voting' || vipPick == null || vipBusy) return;
+  if (!sid || !state || !state.vip || state.vip.status !== 'voting' || vipPick == null || scapegoatPick == null
+      || vipPick === scapegoatPick || vipBusy) return;
   vipBusy = true;
   renderVip(state.vip);
   try {
-    const res = await api('POST', `api/game/${sid}/vip-vote`, { target: vipPick });
-    if (!res.ok || res.data.error) {
-      toast(res.data.error || 'VIP 投票失败', true);
-      if (res.data && res.data.state) state = res.data.state;
-      if (res.data && res.data.code === 'busy') {
-        renderVip(state.vip);
-        pollVipUntilDone();
-        return;
-      }
-      vipBusy = false;
-      renderVip(state.vip);
-      return;
-    }
-    if (res.data.state) {
-      state = res.data.state;
+    const res = await api('POST', `api/game/${sid}/vip-vote`, { target: vipPick, scapegoat: scapegoatPick });
+    const body = (res && res.data) || {};
+    if (body.state) {
+      state = body.state;
       renderHud();
       renderMeCard();
       syncSeatsFromState();
     }
+    const vip = state ? state.vip : null;
+    if (body.code === 'conflict' && vip) {
+      // 另一个标签页 / 上一次点击已经提交过：直接同步状态，继续看进度或结果
+      vipBusy = false;
+      renderVip(vip);
+      if (vip.status === 'done') toast('本局 VIP 与背锅侠评选结果已揭晓');
+      else ensureVipWatch(600);
+      return;
+    }
+    if (!res.ok || body.error) {
+      toast(body.error || '赛后评选失败', true);
+      vipBusy = false;
+      renderVip(vip);
+      return;
+    }
+    if (vip && vip.status === 'done') {
+      vipBusy = false;
+      renderVip(vip);
+      toast('本局 VIP 与背锅侠评选结果已揭晓');
+      return;
+    }
+    // 你的两票已记录，AI 还没投完：切到等待卡片（human_voted=true），轮询进度直到 done 自动出结果
     vipBusy = false;
-    renderVip(state.vip);
-    toast('本局 VIP 评选结果已揭晓');
+    renderVip(vip);
+    ensureVipWatch(400);
   } catch (e) {
     vipBusy = false;
-    toast('VIP 投票失败：' + ((e && e.message) || e), true);
-    renderVip(state.vip);
+    toast('赛后评选失败：' + ((e && e.message) || e), true);
+    renderVip(state ? state.vip : null);
   }
 }
 
@@ -2061,6 +2499,12 @@ function onEndVipClick(e) {
   const cand = e.target.closest('[data-vip]');
   if (cand && !vipBusy) {
     vipPick = Number(cand.dataset.vip);
+    renderVip(state ? state.vip : null);
+    return;
+  }
+  const sg = e.target.closest('[data-scapegoat]');
+  if (sg && !vipBusy) {
+    scapegoatPick = Number(sg.dataset.scapegoat);
     renderVip(state ? state.vip : null);
     return;
   }
@@ -2108,6 +2552,7 @@ function closeRules() { $('#modal-rules').hidden = true; }
 // ------------------------------ 初始化 ------------------------------
 async function init() {
   // 绑定静态事件
+  syncVolumeUI();
   $('#btn-start').addEventListener('click', startGame);
   $('#btn-rules-lobby').addEventListener('click', openRules);
   $('#btn-rules').addEventListener('click', openRules);
@@ -2117,6 +2562,10 @@ async function init() {
     soundOn = !soundOn;
     updateSoundBtn();
     if (!soundOn && activePlayback) activePlayback.abort();
+  });
+  document.addEventListener('input', (e) => {
+    const el = e.target && e.target.closest ? e.target.closest('[data-volume]') : null;
+    if (el) setVolume(el.value);
   });
   $('#btn-leave').addEventListener('click', backToLobby);
   const explodeBtn = $('#btn-explode');
@@ -2159,5 +2608,13 @@ async function init() {
   await refreshHealth();
   setInterval(refreshHealth, 4000);
 }
+
+// 自动化测试与验收只读钩子：设置值与实际播放增益
+window.__wwAudio = {
+  volume: () => volume,
+  masterGain: () => (masterGain ? masterGain.gain.value : null),
+  audioReady: () => !!audioCtx,
+  soundOn: () => soundOn,
+};
 
 init();

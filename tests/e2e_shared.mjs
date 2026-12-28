@@ -252,7 +252,7 @@ if (report.wolf.finished) {
   report.wolf.reviewBlocks = await popup.locator('#end-review .rv-block').count().catch(() => 0);
   report.wolf.reviewSecrets = await popup.locator('#end-review .rv-secret').count().catch(() => 0);
   await popup.screenshot({ path: `${OUT}/05-wolf-review.png` }).catch(() => {});
-  // 赛后全员 VIP 投票：选候选人 → 确认 → 等结果卡片（AI 并发投票需数秒~十几秒）
+  // 赛后全员评选：本局 VIP（玩得最好）+ 本局背锅侠（玩得最差）两票一起投 → 等结果卡片（AI 并发投票需数秒~十几秒）
   const vip = { visible: false, submitted: false, done: false };
   try {
     await popup.waitForSelector('#end-vip:not([hidden]) .vip-card', { timeout: 8000 });
@@ -260,12 +260,19 @@ if (report.wolf.finished) {
     if (await popup.locator('#end-vip .vip-card.done').count()) {
       vip.alreadyDone = true;
     } else {
-      await popup.waitForSelector('#end-vip .vip-cand', { timeout: 60000 });
-      vip.candCount = await popup.locator('#end-vip .vip-cand').count();
+      const vipCands = popup.locator('#end-vip .vip-cands[data-kind="vip"] .vip-cand');
+      const sgCands = popup.locator('#end-vip .vip-cands[data-kind="scapegoat"] .vip-cand');
+      await popup.waitForSelector('#end-vip .vip-cands[data-kind="vip"] .vip-cand', { timeout: 60000 });
+      vip.candCount = await vipCands.count();
+      vip.sgCandCount = await sgCands.count();
       vip.submitDisabledBefore = await popup.locator('#vip-submit').isDisabled();
-      await popup.locator('#end-vip .vip-cand').first().click();
+      await vipCands.first().click();
       await sleep(120);
-      vip.picked = (await popup.locator('#end-vip .vip-cand.picked').innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+      vip.submitDisabledAfterVipOnly = await popup.locator('#vip-submit').isDisabled();
+      vip.picked = (await popup.locator('#end-vip .vip-cands[data-kind="vip"] .vip-cand.picked').innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+      await sgCands.last().click();
+      await sleep(120);
+      vip.sgPicked = (await popup.locator('#end-vip .vip-cands[data-kind="scapegoat"] .vip-cand.picked').innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
       vip.submitEnabledAfter = await popup.locator('#vip-submit').isEnabled();
       await popup.screenshot({ path: `${OUT}/06-wolf-vip-vote.png` }).catch(() => {});
       await popup.click('#vip-submit');
@@ -275,12 +282,21 @@ if (report.wolf.finished) {
     vip.done = true;
   } catch (e) { vip.error = String(e).slice(0, 300); }
   if (vip.done) {
-    vip.text = (await popup.locator('#end-vip .vip-winner-line').innerText().catch(() => '')).trim();
-    vip.barCount = await popup.locator('#end-vip .vip-bar').count().catch(() => 0);
-    vip.winBarCount = await popup.locator('#end-vip .vip-bar.is-win').count().catch(() => 0);
-    vip.voterCount = await popup.locator('#end-vip .vip-voter').count().catch(() => 0);
-    vip.voterMe = await popup.locator('#end-vip .vip-voter.is-me').count().catch(() => 0);
-    vip.votersText = (await popup.locator('#end-vip .vip-voters').innerText().catch(() => '')).slice(0, 1000);
+    const vipCard = popup.locator('#end-vip .vip-card:not(.scapegoat)');
+    const sgCard = popup.locator('#end-vip .vip-card.scapegoat');
+    vip.text = (await vipCard.locator('.vip-winner-line').innerText().catch(() => '')).trim();
+    vip.barCount = await vipCard.locator('.vip-bar').count().catch(() => 0);
+    vip.winBarCount = await vipCard.locator('.vip-bar.is-win').count().catch(() => 0);
+    vip.voterCount = await vipCard.locator('.vip-voter').count().catch(() => 0);
+    vip.voterMe = await vipCard.locator('.vip-voter.is-me').count().catch(() => 0);
+    vip.votersText = (await vipCard.locator('.vip-voters').innerText().catch(() => '')).slice(0, 1000);
+    vip.scapegoatCard = await sgCard.count();
+    vip.scapegoatText = (await sgCard.locator('.vip-winner-line').innerText().catch(() => '')).trim();
+    vip.sgBarCount = await sgCard.locator('.vip-bar').count().catch(() => 0);
+    vip.sgWinBarCount = await sgCard.locator('.vip-bar.is-win').count().catch(() => 0);
+    vip.sgVoterCount = await sgCard.locator('.vip-voter').count().catch(() => 0);
+    vip.sgVoterMe = await sgCard.locator('.vip-voter.is-me').count().catch(() => 0);
+    vip.sgVotersText = (await sgCard.locator('.vip-voters').innerText().catch(() => '')).slice(0, 1000);
     await popup.screenshot({ path: `${OUT}/07-wolf-vip-result.png` }).catch(() => {});
   }
   report.wolf.vip = vip;
@@ -311,6 +327,10 @@ report.ok = report.bad.length === 0 && report.pageErrors.length === 0 && report.
   && report.wolf.vip.voterCount === EXPECT_SEATS
   && report.wolf.vip.winBarCount > 0
   && /VIP/.test(report.wolf.vip.text || '')
+  && report.wolf.vip.scapegoatCard === 1
+  && report.wolf.vip.sgVoterCount === EXPECT_SEATS
+  && report.wolf.vip.sgWinBarCount > 0
+  && /背锅侠/.test(report.wolf.vip.scapegoatText || '')
   && (!ENGINE || report.wolf.engineSelectedAfterClick === ENGINE);
 
 fs.writeFileSync(`${OUT}/result.json`, JSON.stringify(report, null, 1));

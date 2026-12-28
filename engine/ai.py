@@ -158,6 +158,20 @@ def build_context(ctx) -> str:
         "【局势摘要】\n" + "\n".join("- " + x for x in _summary_lines(ctx)),
         "【公开发言与事件记录】\n" + ("\n".join(shown) if shown else "（暂无）"),
     ]
+    sh = ctx.get("sheriff")
+    if sh:
+        wl = []
+        if sh.get("stage") in ("sheriff_signup", "sheriff_speech", "sheriff_withdraw", "sheriff_vote"):
+            if sh.get("candidates"):
+                wl.append("已上警：" + "、".join(f"{x}号" for x in sh["candidates"]))
+            if sh.get("withdrawn"):
+                wl.append("已退水：" + "、".join(f"{x}号" for x in sh["withdrawn"]))
+        if sh.get("seat"):
+            wl.append(f"当前警长：{sh['seat']}号 {sh.get('seat_name') or ''}（放逐投票 1.5 票、决定每天的发言顺序）")
+        elif sh.get("stage") == "sheriff_signup":
+            wl.append("本局有警长竞选：第 1 天先上警竞选警长，再公布昨夜死讯")
+        if wl:
+            parts.append("【警长】\n" + "\n".join("- " + x for x in wl))
     # 赛后 VIP 评选：公开全场身份、夜晚隐藏行动与表现数据（由 Game._vip_ctx 注入）
     if ctx.get("vip_roles"):
         parts.append("【赛后公开 · 全场身份】\n" + ctx["vip_roles"]
@@ -289,8 +303,19 @@ class LocalAI:
             "hunter_shot": (
                 f"你（{ctx['me']['seat']}号）是猎人，已经出局。开枪前说一句简短的宣言，表明身份与开枪理由。"
             ),
+            "sheriff": (
+                f"现在是第1天警长竞选，你（{ctx['me']['seat']}号）已经上警，正在做警上竞选发言（后面还有退水与警下投票）。"
+                "请说明你为什么适合当警长：好人表明身份与判断、点出怀疑对象或分析局势；"
+                "如果你是真预言家，请报出昨晚的查验结果，并说明拿到警徽后的警徽流（查验计划）；"
+                "如果你是狼人，可以悍跳预言家或伪装好人，争取警下玩家的票。"
+            ),
+            "sheriff_pk": (
+                f"警长竞选投票平票，轮到你（{ctx['me']['seat']}号）做警长 PK 发言。"
+                "请简短有力地说明为什么该选你当警长、对手哪里不可信，争取未上警玩家的票。"
+            ),
         }
-        limits = {"speech": (70, 150), "pk": (50, 100), "last_words": (50, 120), "hunter_shot": (20, 60)}
+        limits = {"speech": (70, 150), "pk": (50, 100), "last_words": (50, 120), "hunter_shot": (20, 60),
+                  "sheriff": (60, 130), "sheriff_pk": (40, 90)}
         lo, hi = limits.get(kind, (70, 150))
         task = (
             task_map.get(kind, task_map["speech"]) + "\n"
@@ -308,7 +333,8 @@ class LocalAI:
                 "绝不能声称“昨晚狼刀了X号”“我看到刀口是X”。"
             )
         # 狼人自爆选项：只在自己白天发言（发言 / PK 发言）时可选；整段只输出「自爆」即触发，其余情况正常发言
-        can_explode = bool(rules.EXPLODE_ENABLED and rules.is_wolf(role) and kind in ("speech", "pk"))
+        can_explode = bool(rules.EXPLODE_ENABLED and rules.is_wolf(role)
+                           and kind in ("speech", "pk", "sheriff", "sheriff_pk"))
         if can_explode:
             extras.append(
                 "【自爆选项】你是狼人，白天发言阶段可以自爆：亮明身份立即出局，当天剩余发言与投票全部终止，直接进入黑夜。"
@@ -325,7 +351,7 @@ class LocalAI:
             text = self._fallback_speech(ctx, kind)
         return text
 
-    def wolf_chat(self, ctx, candidates: list[int]) -> dict:
+    def wolf_chat(self, ctx, candidates: list[int], nominee: int | None = None) -> dict:
         cand_text = "、".join(f"{s}号" for s in candidates)
         mates = {m["seat"] for m in ctx.get("teammates") or []} | {ctx["me"]["seat"]}
         mate_cands = [s for s in candidates if s in mates]
@@ -334,19 +360,37 @@ class LocalAI:
             "但风险很高，通常只在有把握时才提。若提议自刀，请在 line 里说明理由。"
             if mate_cands and rules.ALLOW_WOLF_SELF_KILL else "只能从非狼人玩家里选。"
         )
-        task = (
-            f"现在是第{ctx['round']}夜狼人行动前的密聊，只有狼队友能听到。候选袭击目标：{cand_text}。"
-            f"{self_kill_note}"
-            "请用 20～40 字说出你建议袭击谁以及理由。"
-            '只输出一个 JSON 对象，格式：{"target": 座位号, "line": "密聊内容"}，不要多余文字。'
-        )
+        if nominee is not None and nominee in candidates:
+            # 人类狼人先指刀：AI 狼队友针对指刀表态（同意 / 补充理由 / 提出更合适的目标）
+            nom_name = next((p["name"] for p in ctx.get("alive") or [] if p["seat"] == nominee), "")
+            nom_txt = f"{nominee}号 {nom_name}".strip()
+            task = (
+                f"现在是第{ctx['round']}夜狼人行动前的密聊，只有狼队友能听到。候选袭击目标：{cand_text}。"
+                f"你的狼队友（人类玩家）刚刚指刀：想今晚袭击 {nom_txt}。"
+                "请你对这次指刀表态：如果同意，就补充理由并把 target 填成指刀对象；"
+                "如果你认为有更合适的目标，可以说出不同意见并把 target 填成你建议的座位号。"
+                f"{self_kill_note}"
+                "请用 20～40 字说出你的意见。"
+                '只输出一个 JSON 对象，格式：{"target": 座位号, "line": "密聊内容"}，不要多余文字。'
+            )
+            fallback_target = nominee
+            fallback_line = f"我同意，今晚就刀 {nominee} 号，这个目标没问题。"
+        else:
+            task = (
+                f"现在是第{ctx['round']}夜狼人行动前的密聊，只有狼队友能听到。候选袭击目标：{cand_text}。"
+                f"{self_kill_note}"
+                "请用 20～40 字说出你建议袭击谁以及理由。"
+                '只输出一个 JSON 对象，格式：{"target": 座位号, "line": "密聊内容"}，不要多余文字。'
+            )
+            fallback_target = None
+            fallback_line = ""
         raw = self._chat(ctx, task, temperature=0.8, max_tokens=160)
         obj = parse_json(raw or "") or {}
         target = _seat_or_none(obj.get("target"), candidates)
         line = clean_speech(str(obj.get("line") or ""), 80)
         if target is None:
-            target = self._fallback_wolf_kill(ctx, candidates)
-            line = line or f"我建议今晚刀 {target} 号，先把这个点处理掉。"
+            target = fallback_target if fallback_target is not None else self._fallback_wolf_kill(ctx, candidates)
+            line = line or fallback_line or f"我建议今晚刀 {target} 号，先把这个点处理掉。"
         return {"target": target, "line": line}
 
     def _fallback_speech(self, ctx, kind: str) -> str:
@@ -392,6 +436,16 @@ class LocalAI:
             if wolf_side:
                 return f"我是 {seat} 号好人，今天被推上来我不服。{target}号 比我更像狼，你们该投 {target} 号。"
             return f"我是 {seat} 号好人，被投上来我也不慌。{target}号 的发言前后矛盾，PK 票请投 {target} 号。"
+        if kind in ("sheriff", "sheriff_pk"):
+            if role == "seer" and ctx.get("seer_checks"):
+                c = ctx["seer_checks"][-1]
+                return (f"我是 {seat} 号预言家，上警拿警徽。昨晚我查验了 {c['target']} 号 {c['name']}，是{'狼人' if c['wolf'] else '好人'}。"
+                        f"警徽流我先留 {target}号，请警下好人把警徽投给我。")
+            if wolf_side:
+                return (f"我是 {seat} 号，我上警是想带节奏。听完前面的发言，{target}号 最像有问题，"
+                        f"警徽给我，我带队先出 {target} 号。")
+            return (f"我是 {seat} 号好人，上警是为了帮好人拿警徽。我认为 {target}号 的发言最可疑，"
+                    f"警徽可以给我，我会认真归票，不让狼人带偏节奏。")
         # speech
         if role == "seer" and ctx.get("seer_checks"):
             c = ctx["seer_checks"][-1]
@@ -416,6 +470,79 @@ class LocalAI:
                     f"但今天信息还不够，我先把票留着，听完预言家的信息再定。")
         return (f"我是 {seat} 号，好人。综合前面的发言，我觉得 {target}号 有点问题，"
                 f"他说话一直在回避重点，我先把他放进狼坑，后面看看有没有人对跳预言家。")
+
+    # ---------- 警长竞选决策 ----------
+    def decide_sheriff_signup(self, ctx) -> bool:
+        """是否上警（启发式，0 次 LLM）：预言家必上；狼队座位最前的狼大概率上警悍跳；其余人基本不上。"""
+        role = ctx["me"]["role"]
+        seat = ctx["me"]["seat"]
+        if role == "seer":
+            return True
+        if rules.is_wolf(role):
+            mates = ctx.get("teammates") or []
+            first_wolf = min([seat] + [m["seat"] for m in mates])
+            return seat == first_wolf and self.rng.random() < 0.85
+        if role == "villager":
+            return self.rng.random() < 0.12
+        return False
+
+    def decide_sheriff_withdraw(self, ctx) -> bool:
+        """退水决策（启发式）：狼人与预言家坚持竞选；平民大概率退水，其他神职小概率退水。"""
+        role = ctx["me"]["role"]
+        if rules.is_wolf(role) or role == "seer":
+            return False
+        if role == "villager":
+            return self.rng.random() < 0.55
+        return self.rng.random() < 0.3
+
+    def decide_sheriff_vote(self, ctx, candidates: list[int]) -> dict:
+        """警下玩家投票选警长（LLM；失败降级为认预言家）。"""
+        cand_text = "、".join(f"{s}号" for s in candidates) or "无"
+        task = (
+            f"现在是第1天警长竞选投票阶段，你是警下玩家，请投票选出警长。仍在警上的候选人：{cand_text}。"
+            "警长在放逐投票时有 1.5 票并决定每天的发言顺序，优先投给你认为像真预言家、发言最可信的玩家；"
+            "也可以弃票（vote 填 null）。"
+            '只输出一个 JSON 对象：{"vote": 座位号或null, "reason": "不超过15字的理由"}，不要多余文字。'
+        )
+        raw = self._chat(ctx, task, temperature=0.55, max_tokens=120)
+        obj = parse_json(raw or "") or {}
+        vote = _seat_or_none(obj.get("vote"), candidates)
+        if "vote" in obj and (obj.get("vote") is None or vote is not None):
+            return {"vote": vote, "reason": str(obj.get("reason") or "")[:30]}
+        return {"vote": self._fallback_sheriff_vote(ctx, candidates), "reason": "启发式判断"}
+
+    def _fallback_sheriff_vote(self, ctx, candidates: list[int]) -> int | None:
+        claims = (ctx.get("summary") or {}).get("seer_claims") or []
+        me = ctx["me"]["seat"]
+        for c in candidates:
+            if c in claims and c != me:
+                return c
+        others = [c for c in candidates if c != me]
+        return others[0] if others else None
+
+    def choose_sheriff_order(self, ctx) -> str:
+        """警长决定今天从警左还是警右开始发言（启发式）。"""
+        return "left" if self.rng.random() < 0.5 else "right"
+
+    def choose_sheriff_transfer(self, ctx, candidates: list[int]) -> dict:
+        """警长出局：把警徽移交给一名存活玩家，或撕毁警徽（LLM；失败降级为交给跳预言家的人）。"""
+        cand_text = "、".join(f"{s}号" for s in candidates) or "无"
+        task = (
+            f"你是警长，已经出局（第{ctx['round']}轮）。请决定把警徽移交给哪名存活玩家，或撕毁警徽。候选：{cand_text}。"
+            "默认移交给场上身份最可信、能带队抓狼的存活好人（真预言家或你判断的好人）；"
+            "只有当你确信警徽交给任何人都只会帮倒忙时才撕毁（target 填 null）。"
+            '只输出一个 JSON 对象：{"target": 座位号或null, "reason": "不超过15字的理由"}，不要多余文字。'
+        )
+        raw = self._chat(ctx, task, temperature=0.5, max_tokens=120)
+        obj = parse_json(raw or "") or {}
+        target = _seat_or_none(obj.get("target"), candidates)
+        if "target" in obj and (obj.get("target") is None or target is not None):
+            return {"target": target, "reason": str(obj.get("reason") or "")[:30]}
+        claims = (ctx.get("summary") or {}).get("seer_claims") or []
+        for c in candidates:
+            if c in claims:
+                return {"target": c, "reason": "移交给跳预言家的玩家"}
+        return {"target": candidates[0] if candidates else None, "reason": "启发式判断"}
 
     # ---------- 决策 ----------
     def decide_vote(self, ctx, candidates: list[int]) -> dict:
@@ -551,24 +678,32 @@ class LocalAI:
         words = words or f"我是{role_name}，这一枪带走 {target} 号。"
         return {"target": target, "words": words}
 
-    # ---------- 赛后 VIP 评选 ----------
+    # ---------- 赛后评选：本局 VIP（玩得最好）+ 本局背锅侠（玩得最差） ----------
     def vote_vip(self, ctx, candidates: list[int]) -> dict:
-        """赛后评选本局 MVP：从除自己以外的玩家里选出「玩得最好」的一位。"""
+        """赛后评选：一次 LLM 调用同时选出「本局 VIP」（玩得最好）与「本局背锅侠」（玩得最差）。
+        两者必须是不同的玩家，且都不能是自己；输出不合法 / 无 LLM 时走启发式兜底。"""
         cand_text = "、".join(f"{s}号" for s in candidates) or "无"
         task = (
-            "本局已经结束，现在进入赛后「本局 VIP」评选：请从除你自己以外的玩家里，"
-            "投票选出你认为这一局玩得最好的一位（综合推理、发言、带队、投票与技能使用，赢的一方不一定每个人都是最佳）。"
-            f"候选：{cand_text}。"
-            '只输出一个 JSON 对象：{"target": 座位号, "reason": "不超过20字的投票理由"}，不要多余文字。'
+            "本局已经结束，现在进入赛后评选。请从除你自己以外的玩家里各选一位：\n"
+            "1）「本局 VIP」：你认为这一局玩得最好的一位（综合推理、发言、带队、投票与技能使用，赢的一方不一定每个人都是最佳）；\n"
+            "2）「本局背锅侠」：你认为这一局玩得最差的一位（例如关键投票投错、技能用错、发言带偏节奏、坑了队友等，输的一方不一定每个人都要背锅）。\n"
+            f"候选：{cand_text}。VIP 和背锅侠必须是两位不同的玩家，且都不能是你自己（{ctx['me']['seat']}号）。\n"
+            '只输出一个 JSON 对象：{"target": VIP的座位号, "reason": "VIP 理由，不超过20字", '
+            '"scapegoat": 背锅侠的座位号, "scapegoat_reason": "背锅侠理由，不超过20字"}，不要多余文字。'
         )
-        raw = self._chat(ctx, task, temperature=0.7, max_tokens=180)
+        raw = self._chat(ctx, task, temperature=0.7, max_tokens=260)
         obj = parse_json(raw or "") or {}
         target = _seat_or_none(obj.get("target"), candidates)
         reason = clean_speech(str(obj.get("reason") or ""), 40)
         if target is None:
             target = self._fallback_vip(ctx, candidates)
             reason = reason or "这局发挥最出色。"
-        return {"target": target, "reason": reason}
+        scapegoat = _seat_or_none(obj.get("scapegoat"), candidates)
+        if scapegoat is None or scapegoat == target:
+            scapegoat = self._fallback_scapegoat(ctx, candidates, exclude=target)
+        sc_reason = clean_speech(str(obj.get("scapegoat_reason") or ""), 40)
+        return {"target": target, "reason": reason,
+                "scapegoat": scapegoat, "scapegoat_reason": sc_reason or "这局发挥最差。"}
 
     def _fallback_vip(self, ctx, candidates: list[int]) -> int | None:
         pool = [s for s in candidates if s is not None]
@@ -579,6 +714,16 @@ class LocalAI:
         winners = [s for s in pool if meta.get(s) and side
                    and meta[s].get("camp") == side and meta[s].get("alive")]
         return self.rng.choice(winners or pool)
+
+    def _fallback_scapegoat(self, ctx, candidates: list[int], exclude: int | None = None) -> int | None:
+        """背锅侠启发式兜底：优先从落败方里选，且不与 VIP 是同一人。"""
+        pool = [s for s in candidates if s is not None and s != exclude]
+        if not pool:
+            return None
+        side = ctx.get("vip_winner_side")
+        meta = {x["seat"]: x for x in ctx.get("vip_roles_list") or []}
+        losers = [s for s in pool if meta.get(s) and side and meta[s].get("camp") != side]
+        return self.rng.choice(losers or pool)
 
     def _fallback_vote(self, ctx, candidates: list[int]) -> int | None:
         if not candidates:

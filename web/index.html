@@ -71,6 +71,11 @@
         <button class="icon-btn danger" id="btn-explode" hidden
           title="狼人自爆：亮明身份立即出局，当天剩余发言与投票全部终止，直接进入黑夜">💥 自爆</button>
         <button class="icon-btn" id="btn-sound">🔊 声音</button>
+        <label class="volume-ctl" title="音量（发言与旁白）">
+          <span class="volume-label">音量</span>
+          <input type="range" data-volume min="0" max="100" step="1" value="100" aria-label="音量">
+          <output data-volume-value>100%</output>
+        </label>
         <button class="icon-btn" id="btn-review" hidden>📜 复盘</button>
         <button class="icon-btn" id="btn-rules">规则</button>
         <button class="icon-btn" id="btn-leave">离开牌桌</button>
@@ -92,6 +97,7 @@
               <img id="stage-photo" alt="发言者" hidden>
               <canvas id="stage-face" width="448" height="448"></canvas>
               <div class="frame-caption" id="frame-caption" hidden></div>
+              <div class="stage-face-hint" id="stage-face-hint" hidden>点眼睛闭眼 · 点脸微笑 · 双击回正</div>
             </div>
             <div class="stage-meta">
               <span class="stage-seat" id="stage-seat">—</span>

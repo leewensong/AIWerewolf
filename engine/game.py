@@ -9,11 +9,13 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import random
+import threading
 import time
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 
 from . import rules
 from .ai import LocalAI, clean_speech, is_explode_text, summarize
@@ -22,6 +24,11 @@ from .roster import BY_ID, select_ai_lineup
 from .rules import MAX_SPEECH_CHARS, ROLES
 
 LOG = logging.getLogger(__name__)
+
+# 赛后评选（VIP + 背锅侠）AI 预投票线程池：对局一结束就把全体 AI 的两票并发投出去，
+# 与人类在结算页挑人的时间重叠；人类点提交时通常已全部投完，几乎不用等。
+VIP_VOTE_WORKERS = 4
+_VIP_VOTE_POOL = ThreadPoolExecutor(max_workers=VIP_VOTE_WORKERS, thread_name_prefix="vip-vote")
 
 PHASE_LABELS = {
     "night_start": "天黑请闭眼",
@@ -37,6 +44,14 @@ PHASE_LABELS = {
     "day_vote": "投票放逐",
     "pk_speech": "PK 发言",
     "pk_vote": "PK 投票",
+    "sheriff_signup": "警长竞选 · 上警",
+    "sheriff_speech": "警长竞选 · 警上发言",
+    "sheriff_withdraw": "警长竞选 · 退水",
+    "sheriff_vote": "警长竞选 · 投票",
+    "sheriff_pk_speech": "警长竞选 · PK 发言",
+    "sheriff_pk_vote": "警长竞选 · PK 投票",
+    "sheriff_order": "警长决定发言顺序",
+    "sheriff_transfer": "警长移交 / 撕毁警徽",
     "game_over": "游戏结束",
 }
 
@@ -61,6 +76,10 @@ class Game:
         self.events_log: list[dict] = []
         # 本次 advance 切片剩余的 LLM 批次预算：None=不限（老行为），0=不再调 LLM
         self._budget: int | None = None
+        # 赛后评选预投票：后台线程写票用 _vip_lock 保护；_vip_futures 仅内存（不入存档）
+        self._vip_lock = threading.RLock()
+        self._vip_futures: dict[int, Future] = {}
+        self.on_vip_done = None   # 由 GameStore 挂载：后台线程结算完 VIP / 背锅侠后落盘
         if ai is None:
             seed = state.get("seed", 20261222)
             ai = LocalAI(llm=llm, rng=rng or random.Random(seed))
@@ -140,6 +159,11 @@ class Game:
             "guard": {"last": None, "history": []},
             "idiot": {"revealed": None},
             "wolf_log": [],
+            "sheriff": {"enabled": False, "seat": None, "history": []},
+            "sheriff_state": None,
+            "sheriff_transfer_next": None,
+            "pending_sheriff_death": None,
+            "skip_day1": False,
             "day_state": None,
             "pending_last_words": [],
             "last_words_next": None,
@@ -156,6 +180,7 @@ class Game:
             "winner": None,
             "version": 0,
         }
+        state["sheriff"]["enabled"] = bool(board.get("sheriff") and rules.SHERIFF_ENABLED)
         game = cls(state, llm=llm, rng=random.Random(seed))
         if ai is not None:
             game.ai = ai
@@ -221,6 +246,10 @@ class Game:
             elif kind == "hunter_shot":
                 rname = extra.get("rname") or "猎人"
                 line = f"{prefix} {rname}宣言 {p['seat']}号 {p['name']}：{text}"
+            elif kind == "sheriff":
+                line = f"{prefix} 警上发言 {p['seat']}号 {p['name']}：{text}"
+            elif kind == "sheriff_pk":
+                line = f"{prefix} 警长PK发言 {p['seat']}号 {p['name']}：{text}"
             else:
                 line = f"{prefix} {p['seat']}号 {p['name']}：{text}"
             self.s["log"].append(line)
@@ -236,6 +265,14 @@ class Game:
         char = BY_ID[p["char"]]
         public_talks = [t for t in self.s["talks"] if t.get("public")]
         board = self._board()
+        # 警长竞选（第 1 天公布死讯之前）：首夜死者本人还不知道自己死了，仍可上警——
+        # 这段时间的 AI 上下文里不能把他列进「已出局玩家」，否则泄露死讯
+        hidden_dead: set[int] = set()
+        if str(self.s["stage"]).startswith("sheriff_"):
+            hidden_dead = {
+                q["seat"] for q in self.s["players"]
+                if not q["alive"] and q["death"] and q["death"]["round"] == 1 and q["death"]["phase"] == "night"
+            }
         ctx = {
             "me": {
                 "seat": seat, "name": p["name"], "age": char["age"], "gender": char["gender"],
@@ -247,10 +284,11 @@ class Game:
             "round": self.s["round"],
             "phase": self.s["phase"],
             "stage": self.s["stage"],
-            "alive": [{"seat": q["seat"], "name": q["name"]} for q in self.s["players"] if q["alive"]],
+            "alive": [{"seat": q["seat"], "name": q["name"]} for q in self.s["players"]
+                      if q["alive"] or q["seat"] in hidden_dead],
             "dead": [
                 {"seat": q["seat"], "name": q["name"], "round": q["death"]["round"], "phase": q["death"]["phase"]}
-                for q in self.s["players"] if not q["alive"] and q["death"]
+                for q in self.s["players"] if not q["alive"] and q["seat"] not in hidden_dead and q["death"]
             ],
             "log": list(self.s["log"]),
             "talks": public_talks,
@@ -279,6 +317,19 @@ class Game:
             }
         elif p["role"] == "guard":
             ctx["guard"] = {"last": self.s["guard"]["last"]}
+        sh = self.s.get("sheriff") or {}
+        if sh.get("enabled"):
+            ss = self.s.get("sheriff_state") or {}
+            seat0 = sh.get("seat")
+            ctx["sheriff"] = {
+                "seat": seat0,
+                "seat_name": self.player(seat0)["name"] if seat0 else None,
+                "candidates": list(ss.get("candidates") or []),
+                "withdrawn": list(ss.get("withdrawn") or []),
+                "signup": {str(k): bool(v) for k, v in (ss.get("signup") or {}).items()},
+                "stage": self.s["stage"] if str(self.s["stage"]).startswith("sheriff_") else None,
+                "history": list(sh.get("history") or []),
+            }
         return ctx
 
     # ------------------------------------------------------------------ 主循环
@@ -330,6 +381,7 @@ class Game:
         self.s["phase"] = "night"
         self.s["night_state"] = {
             "wolf_target": None, "wolf_votes": {}, "saved": False,
+            "wolf_nominee": None, "wolf_responded": False,
             "guard_target": None, "guard_action": None, "guard_saved": False,
             "guard_witch_conflict": False,
             "witch_action": None, "poison_target": None, "deaths": [],
@@ -355,25 +407,53 @@ class Game:
         ns = self.s["night_state"]
 
         if human_wolf:
-            if not self._llm_ok():
-                return  # 切片预算用尽：狼队友密聊留到下一片 /advance
-            for w in wolves:
-                if w["seat"] == human_wolf["seat"]:
-                    continue
-                res = self.ai.wolf_chat(self.ai_ctx(w["seat"]), candidates)
-                ns["wolf_votes"][w["seat"]] = res["target"]
-                self.s["wolf_log"].append(
-                    f"第{self.s['round']}夜 {w['seat']}号 {w['name']}：{res['line']}（建议刀{res['target']}号）")
-                self.emit("speech", seat=w["seat"], char=w["char"], name=w["name"],
-                          text=res["line"], kind="wolf_chat", mine=False)
-            self._spend_llm()
+            human_seat = human_wolf["seat"]
+            ai_wolves = [w for w in wolves if w["seat"] != human_seat]
+            mates = [w["seat"] for w in ai_wolves]
+            self_kill_note = "（可刀狼队友或自己自刀）" if rules.ALLOW_WOLF_SELF_KILL else ""
+            # 只有人类一只狼：没有队友要发表意见，指刀即最终决定（保持一步选择）
+            if not ai_wolves:
+                self.s["need"] = {
+                    "type": "wolf_kill", "step": "final", "seat": human_seat,
+                    "candidates": candidates, "suggestions": {}, "mates": [],
+                    "nominee": None, "self_kill_allowed": bool(rules.ALLOW_WOLF_SELF_KILL),
+                    "prompt": "狼人请睁眼：选择今晚要袭击的玩家" + self_kill_note,
+                }
+                return
+            # 第一步：人类狼人先指刀（队友还没开口，AI 不预先定目标）
+            nominee = ns.get("wolf_nominee")
+            if nominee is None:
+                self.s["need"] = {
+                    "type": "wolf_kill", "step": "nominate", "seat": human_seat,
+                    "candidates": candidates, "suggestions": {}, "mates": mates,
+                    "self_kill_allowed": bool(rules.ALLOW_WOLF_SELF_KILL),
+                    "prompt": "狼人请先指刀：你今晚想袭击谁？" + self_kill_note,
+                }
+                return
+            # 第二步：AI 狼队友针对人类的指刀逐一发表意见（可同意可提不同目标）
+            if not ns.get("wolf_responded"):
+                if not self._llm_ok():
+                    return  # 切片预算用尽：队友意见留到下一片 /advance
+                for w in ai_wolves:
+                    res = self.ai.wolf_chat(self.ai_ctx(w["seat"]), candidates, nominee=nominee)
+                    ns["wolf_votes"][w["seat"]] = res["target"]
+                    self.s["wolf_log"].append(
+                        f"第{self.s['round']}夜 {w['seat']}号 {w['name']}：{res['line']}（建议刀{res['target']}号）")
+                    self.emit("speech", seat=w["seat"], char=w["char"], name=w["name"],
+                              text=res["line"], kind="wolf_chat", mine=False)
+                self._spend_llm()
+                ns["wolf_responded"] = True
+                # 队友一致同意指刀 → 直接按指刀执行（不再多一次确认）；有分歧 → 人类最终定夺（预选指刀目标）
+                if all(ns["wolf_votes"].get(m) == nominee for m in mates):
+                    self._apply_wolf_target(nominee)
+                    return
+            # 有分歧 / 中断恢复：显示最终决定卡片（默认预选人类指刀目标，也可以改选队友建议）
             self.s["need"] = {
-                "type": "wolf_kill", "seat": human_wolf["seat"], "candidates": candidates,
-                "suggestions": dict(ns["wolf_votes"]),
-                "mates": [w["seat"] for w in wolves if w["seat"] != human_wolf["seat"]],
+                "type": "wolf_kill", "step": "final", "seat": human_seat,
+                "candidates": candidates, "suggestions": dict(ns["wolf_votes"]),
+                "mates": mates, "nominee": nominee,
                 "self_kill_allowed": bool(rules.ALLOW_WOLF_SELF_KILL),
-                "prompt": "狼人请睁眼：选择今晚要袭击的玩家（可刀狼队友或自己自刀）" if rules.ALLOW_WOLF_SELF_KILL
-                          else "狼人请睁眼：选择今晚要袭击的玩家",
+                "prompt": "队友已发表意见：确认今晚最终袭击目标（默认按你的指刀）",
             }
             return
 
@@ -560,7 +640,11 @@ class Game:
             poisoned = "poison" in causes
             if "wolf" in causes and not (poisoned and not rules.HUNTER_CAN_SHOOT_WHEN_POISONED):
                 self.s["hunter_shot"] = {"seat": hunter["seat"], "cause": "night", "next": "after_night"}
-        self.s["stage"] = "dawn"
+        if self.s["round"] == 1 and self.s["sheriff"].get("enabled") and rules.SHERIFF_ENABLED:
+            # 带警长的版型：第 1 天天亮后先竞选警长，再公布昨夜死讯（标准流程）
+            self.s["stage"] = "sheriff_signup"
+        else:
+            self.s["stage"] = "dawn"
 
     def _record_night(self):
         """把本夜的隐藏行动记入复盘档案（天亮时调用，保证只记一次）。"""
@@ -573,6 +657,7 @@ class Game:
         rec = {
             "round": r,
             "wolf_target": wt,
+            "wolf_nominee": ns.get("wolf_nominee"),
             "wolf_self_kill": bool(wt is not None and rules.is_wolf(self.player(wt)["role"])),
             "wolf_votes": [{"from": k, "to": v} for k, v in sorted((ns.get("wolf_votes") or {}).items())],
             "guard": ns.get("guard_action") or {"alive": False, "target": None},
@@ -585,6 +670,461 @@ class Game:
             "deaths": [{"seat": d["seat"], "causes": list(d["causes"])} for d in (ns.get("deaths") or [])],
         }
         self.s["nights"].append(rec)
+
+
+    # ------------------------------------------------------------------ 警长竞选（上警）
+    def _sheriff_pool(self) -> list[int]:
+        """可参与警长竞选的玩家：第 1 天公布死讯之前，首夜死者本人还不知道自己死了，仍可上警。"""
+        out = []
+        for p in self.s["players"]:
+            if p["alive"]:
+                out.append(p["seat"])
+            elif p["death"] and p["death"].get("round") == 1 and p["death"].get("phase") == "night":
+                out.append(p["seat"])
+        return sorted(out)
+
+    def _sheriff_alive(self) -> bool:
+        sh = self.s["sheriff"].get("seat")
+        return bool(sh and self.player(sh)["alive"])
+
+    def _vote_weight(self, seat: int) -> float:
+        """警长放逐投票计 1.5 票（警长存活时；警长本人那一票）。"""
+        sh = self.s["sheriff"].get("seat")
+        if sh and seat == sh and self.player(seat)["alive"]:
+            return float(rules.SHERIFF_VOTE_WEIGHT)
+        return 1.0
+
+    def _tally_votes(self, votes: dict) -> dict:
+        """按票权计票：普通玩家 1 票，警长 1.5 票；票数为整数时保持 int（兼容无警长版型）。"""
+        tally: dict[int, float] = {}
+        for voter, target in (votes or {}).items():
+            if target is None:
+                continue
+            tally[target] = tally.get(target, 0) + self._vote_weight(voter)
+        return {k: (int(v) if float(v).is_integer() else v) for k, v in tally.items()}
+
+    def _sheriff_weights(self, votes: dict) -> dict:
+        w = {str(v): self._vote_weight(v) for v in sorted(votes or {}) if self._vote_weight(v) != 1.0}
+        return w
+
+    def _step_sheriff_signup(self):
+        s = self.s
+        s["phase"] = "day"
+        ss = s.get("sheriff_state")
+        if not ss:
+            ss = {
+                "signup": {}, "order": self._sheriff_pool(), "cursor": 0,
+                "announced": False, "candidates": [], "withdrawn": [], "withdraw": {},
+                "withdraw_cursor": 0, "withdraw_announced": False, "withdraw_result_announced": False,
+                "speech": None, "vote": None, "vote_record": None, "pk": None, "pk_record": None,
+                "result": None, "exploded": None,
+            }
+            s["sheriff_state"] = ss
+            self.narrator("警长竞选开始，想要竞选警长的玩家请上警。")
+        order = ss["order"]
+        while ss["cursor"] < len(order):
+            seat = order[ss["cursor"]]
+            p = self.player(seat)
+            if p["human"]:
+                s["need"] = {
+                    "type": "sheriff_signup", "seat": seat,
+                    "prompt": "是否上警竞选警长？",
+                    "desc": "上警：参与警长竞选（先做警上发言，之后可选择退水）；不上警：留在警下，给警上玩家投票。",
+                }
+                return
+            ss["signup"][seat] = bool(self.ai.decide_sheriff_signup(self.ai_ctx(seat)))
+            ss["cursor"] += 1
+        cands = [seat for seat in order if ss["signup"].get(seat)]
+        ss["candidates"] = cands
+        if not ss["announced"]:
+            ss["announced"] = True
+            if cands:
+                names = "、".join(f"{c}号 {self.player(c)['name']}" for c in cands)
+                line = f"上警的玩家有：{names}；其余玩家在警下。"
+            else:
+                line = "没有人上警。"
+            s["log"].append("第1天警长竞选：" + line)
+            self.emit("sheriff_signup", candidates=list(cands),
+                      declined=[x for x in order if x not in cands])
+            self.narrator(line)
+        if not cands:
+            self._sheriff_lost("no_candidate", "无人上警，警徽流失，本局没有警长。")
+            return
+        if len(cands) == 1:
+            self._elect_sheriff(cands[0], "auto", "只有一名玩家上警，自动当选")
+            return
+        if len(cands) >= len(order):
+            self._sheriff_lost("all_candidate", "所有玩家都上了警，无法投票，警徽流失，本局没有警长。")
+            return
+        ss["speech"] = {"order": list(cands), "cursor": 0, "announced": False}
+        s["stage"] = "sheriff_speech"
+
+    def _step_sheriff_speech(self):
+        s = self.s
+        ss = s["sheriff_state"]
+        sp = ss["speech"]
+        if not sp["announced"]:
+            sp["announced"] = True
+            self.narrator("警上玩家按顺序发言：" + "、".join(f"{c}号" for c in sp["order"]) + "。")
+        order = sp["order"]
+        if sp["cursor"] >= len(order):
+            s["stage"] = "sheriff_withdraw"
+            return
+        seat = order[sp["cursor"]]
+        p = self.player(seat)
+        if p["human"]:
+            s["need"] = {
+                "type": "speak", "kind": "sheriff", "seat": seat,
+                "order": list(order), "index": sp["cursor"],
+                "prompt": f"警长竞选：轮到你（{seat}号）做警上发言",
+                "min": 10, "max": MAX_SPEECH_CHARS,
+            }
+            return
+        if not self._llm_ok():
+            return  # 切片预算用尽：下一片再请下一位警上玩家发言
+        text = self.ai.speak(self.ai_ctx(seat), kind="sheriff")
+        self._spend_llm()
+        if rules.is_wolf(p["role"]) and is_explode_text(text):
+            self._do_explode(seat)  # 警上自爆：吞警徽，跳过当天白天
+            return
+        self.speech_emit(p, text, kind="sheriff")
+        sp["cursor"] += 1
+
+    def _step_sheriff_withdraw(self):
+        s = self.s
+        ss = s["sheriff_state"]
+        cands = ss["candidates"]
+        if not ss["withdraw_announced"]:
+            ss["withdraw_announced"] = True
+            self.narrator("警上发言结束，进入退水环节：警上玩家可以选择退水，退出警长竞选。")
+        while ss["withdraw_cursor"] < len(cands):
+            seat = cands[ss["withdraw_cursor"]]
+            p = self.player(seat)
+            if p["human"]:
+                s["need"] = {
+                    "type": "sheriff_withdraw", "seat": seat,
+                    "prompt": "是否退水（退出警长竞选）？",
+                    "desc": "退水后不再参与警长竞选（不能再当选，也不参与警长投票）；坚持竞选则进入警下投票。",
+                }
+                return
+            ss["withdraw"][seat] = bool(self.ai.decide_sheriff_withdraw(self.ai_ctx(seat)))
+            ss["withdraw_cursor"] += 1
+        remain = [c for c in cands if not ss["withdraw"].get(c)]
+        ss["withdrawn"] = [c for c in cands if ss["withdraw"].get(c)]
+        if not ss["withdraw_result_announced"]:
+            ss["withdraw_result_announced"] = True
+            if ss["withdrawn"]:
+                names = "、".join(f"{c}号 {self.player(c)['name']}（退水）" for c in ss["withdrawn"])
+                line = f"{names} 退水；仍在警上的玩家：{'、'.join(f'{c}号' for c in remain) or '无'}。"
+                s["log"].append("第1天警长竞选：" + line)
+                self.emit("sheriff_withdraw", withdrawn=list(ss["withdrawn"]), remaining=list(remain))
+                self.narrator(line)
+        if not remain:
+            self._sheriff_lost("all_withdraw", "所有警上玩家都退水了，警徽流失，本局没有警长。")
+            return
+        if len(remain) == 1:
+            self._elect_sheriff(remain[0], "auto", "只剩一名警上玩家，自动当选")
+            return
+        ss["vote"] = {"candidates": list(remain), "voters": [x for x in ss["order"] if x not in cands],
+                      "votes": None, "announced": False}
+        s["stage"] = "sheriff_vote"
+
+    def _sheriff_collect_votes(self, votes: dict, voters: list[int], cands: list[int]) -> bool:
+        """收集 AI 的警长投票：每波 ≤ VOTE_WAVE 并发（切片预算用尽 / 还有下一波时返回 False）。"""
+        human_seat = self.s["human_seat"]
+        jobs: list[tuple[int, dict, list[int]]] = []
+        for seat in voters:
+            if seat == human_seat or seat in votes:
+                continue
+            jobs.append((seat, self.ai_ctx(seat), list(cands)))
+        if jobs:
+            if not self._llm_ok():
+                return False
+            wave, rest = jobs[:self.VOTE_WAVE], jobs[self.VOTE_WAVE:]
+
+            def work(job):
+                seat, ctx, candidates = job
+                res = self.ai.decide_sheriff_vote(ctx, candidates)
+                return seat, candidates, (res.get("vote") if isinstance(res, dict) else None)
+
+            if len(wave) == 1:
+                results = [work(wave[0])]
+            else:
+                with ThreadPoolExecutor(max_workers=min(self.VOTE_WAVE, len(wave))) as ex:
+                    results = list(ex.map(work, wave))
+            for seat, candidates, vote in results:
+                if vote not in candidates:
+                    vote = None
+                votes[seat] = vote
+            self._spend_llm()
+            if rest:
+                return False
+        for seat in voters:
+            if seat == human_seat:
+                continue
+            if seat not in votes:
+                return False
+        return True
+
+    def _step_sheriff_vote(self):
+        s = self.s
+        ss = s["sheriff_state"]
+        sv = ss["vote"]
+        cands = sv["candidates"]
+        voters = sv["voters"]
+        if not sv["announced"]:
+            sv["announced"] = True
+            self.narrator("现在由警下玩家投票选出警长（可弃票）。")
+        if sv["votes"] is None:
+            human = self.human()
+            if human["seat"] in voters:
+                s["need"] = {
+                    "type": "sheriff_vote", "pk": False, "seat": human["seat"],
+                    "candidates": list(cands), "allow_abstain": True,
+                    "prompt": "请投票选出警长（可弃票）",
+                }
+                return
+            sv["votes"] = {}
+        if not self._sheriff_collect_votes(sv["votes"], voters, cands):
+            return
+        votes = sv["votes"]
+        tally = self._tally_votes(votes)
+        vote_list = [{"from": v, "to": votes.get(v)} for v in sorted(votes)]
+        sv["tally"] = {str(k): v for k, v in tally.items()}
+        ss["vote_record"] = {"candidates": list(cands), "votes": vote_list,
+                             "tally": dict(sv["tally"])}
+        self.emit("vote", votes=vote_list, tally=tally, pk=False, sheriff=True)
+        s["log"].append("第1天警长投票：" + "，".join(
+            f"{v['from']}号→{v['to']}号" if v["to"] else f"{v['from']}号弃票" for v in vote_list) + "。")
+        self._resolve_sheriff_vote(ss, tally)
+
+    def _resolve_sheriff_vote(self, ss: dict, tally: dict):
+        if not tally:
+            self._sheriff_lost("no_vote", "警长投票无人得票，警徽流失，本局没有警长。")
+            return
+        mx = max(tally.values())
+        top = sorted([t for t, c in tally.items() if c == mx])
+        if len(top) == 1:
+            self._elect_sheriff(top[0], "vote", f"警长投票 {mx} 票当选")
+            return
+        ss["pk"] = {"candidates": top, "cursor": 0,
+                    "announced": False, "votes": None, "vote_announced": False}
+        self.s["stage"] = "sheriff_pk_speech"
+
+    def _step_sheriff_pk_speech(self):
+        s = self.s
+        ss = s["sheriff_state"]
+        pk = ss["pk"]
+        if not pk["announced"]:
+            pk["announced"] = True
+            self.narrator("、".join(f"{c}号" for c in pk["candidates"]) + " 警长投票平票，进入 PK 发言。")
+        cands = pk["candidates"]
+        if pk["cursor"] >= len(cands):
+            s["stage"] = "sheriff_pk_vote"
+            return
+        seat = cands[pk["cursor"]]
+        p = self.player(seat)
+        if p["human"]:
+            s["need"] = {
+                "type": "speak", "kind": "sheriff_pk", "seat": seat,
+                "prompt": "警长竞选平票 PK：轮到你做 PK 发言",
+                "min": 10, "max": MAX_SPEECH_CHARS,
+            }
+            return
+        if not self._llm_ok():
+            return
+        text = self.ai.speak(self.ai_ctx(seat), kind="sheriff_pk")
+        self._spend_llm()
+        if rules.is_wolf(p["role"]) and is_explode_text(text):
+            self._do_explode(seat)  # 警长 PK 发言时自爆：同样吞警徽
+            return
+        self.speech_emit(p, text, kind="sheriff_pk")
+        pk["cursor"] += 1
+
+    def _step_sheriff_pk_vote(self):
+        s = self.s
+        ss = s["sheriff_state"]
+        pk = ss["pk"]
+        pk_cands = pk["candidates"]
+        voters = [x for x in ss["order"] if x not in pk_cands]   # 所有非对决玩家（含退水 / 首轮落选者）
+        if not pk["vote_announced"]:
+            pk["vote_announced"] = True
+            self.narrator("请未参与对决的玩家投票选出警长。")
+        if pk["votes"] is None:
+            human = self.human()
+            if human["seat"] in voters:
+                s["need"] = {
+                    "type": "sheriff_vote", "pk": True, "seat": human["seat"],
+                    "candidates": list(pk_cands), "allow_abstain": False,
+                    "prompt": "警长竞选 PK 投票：请从平票玩家中选择一人",
+                }
+                return
+            pk["votes"] = {}
+        if not self._sheriff_collect_votes(pk["votes"], voters, pk_cands):
+            return
+        votes = pk["votes"]
+        tally = self._tally_votes(votes)
+        vote_list = [{"from": v, "to": votes.get(v)} for v in sorted(votes)]
+        ss["pk_record"] = {"candidates": list(pk_cands), "votes": vote_list,
+                           "tally": {str(k): v for k, v in tally.items()}}
+        self.emit("vote", votes=vote_list, tally=tally, pk=True, sheriff=True)
+        s["log"].append("第1天警长 PK 投票：" + "，".join(
+            f"{v['from']}号→{v['to']}号" if v["to"] else f"{v['from']}号弃票" for v in vote_list) + "。")
+        if not tally:
+            self._sheriff_lost("pk_no_vote", "警长 PK 投票无人得票，警徽流失，本局没有警长。")
+            return
+        mx = max(tally.values())
+        top = sorted([t for t, c in tally.items() if c == mx])
+        if len(top) == 1:
+            self._elect_sheriff(top[0], "pk", f"警长 PK 投票 {mx} 票当选")
+            return
+        self._sheriff_lost("pk_tie", "警长 PK 投票再次平票，警徽流失，本局没有警长。")
+
+    def _elect_sheriff(self, seat: int, reason: str, why: str):
+        s = self.s
+        ss = s.get("sheriff_state") or {}
+        p = self.player(seat)
+        s["sheriff"]["seat"] = seat
+        ss["result"] = {"seat": seat, "reason": reason}
+        s["sheriff"]["history"].append({"round": 1, "type": "elected", "seat": seat,
+                                         "name": p["name"], "reason": reason})
+        line = f"{seat}号 {p['name']} 当选警长（{why}）！警长放逐投票计 1.5 票，并决定每天的发言顺序。"
+        s["log"].append("第1天警长竞选：" + line)
+        self.emit("sheriff_elected", seat=seat, name=p["name"], char=p["char"], reason=reason, why=why)
+        self.narrator(line)
+        s["stage"] = "dawn"
+
+    def _sheriff_lost(self, reason: str, text: str):
+        s = self.s
+        ss = s.get("sheriff_state") or {}
+        s["sheriff"]["seat"] = None
+        ss["result"] = {"seat": None, "reason": reason}
+        s["sheriff"]["history"].append({"round": 1, "type": "lost", "seat": None, "reason": reason})
+        s["log"].append("第1天警长竞选：" + text)
+        self.emit("sheriff_lost", reason=reason)
+        self.narrator(text)
+        s["stage"] = "dawn"
+
+    # ------------------------------------------------------------------ 警长：发言顺序 / 警徽移交
+    def _order_with_sheriff(self, sh: int, direction: str) -> list[int]:
+        n = len(self.s["players"])
+        alive = set(self.alive_seats())
+        steps = [(-k) for k in range(1, n)] if direction == "right" else list(range(1, n))
+        order = []
+        for step in steps:
+            seat = ((sh - 1 + step) % n) + 1
+            if seat in alive:
+                order.append(seat)
+        if sh in alive:
+            order.append(sh)          # 警长最后发言
+        return order
+
+    def _apply_sheriff_order(self, ds: dict, direction: str):
+        s = self.s
+        sh = s["sheriff"]["seat"]
+        order = self._order_with_sheriff(sh, direction)
+        ds["order_dir"] = direction
+        ds["order"] = order
+        ds["cursor"] = 0
+        ds["announced"] = False
+        first = order[0] if order else sh
+        side = "左" if direction == "left" else "右"
+        line = f"警长 {sh}号 {self.player(sh)['name']} 决定：今天从警{side}（{first}号）开始发言，警长最后发言。"
+        self.emit("sheriff_order", seat=sh, direction=direction, first=first, order=list(order))
+        self.narrator(line)
+
+    def _step_sheriff_order(self):
+        s = self.s
+        ds = s.get("day_state")
+        if ds is None:
+            ds = self._build_day_state()
+            s["day_state"] = ds
+            s["phase"] = "day"
+        if not self._sheriff_alive():
+            s["stage"] = "day_speech"
+            return
+        if ds.get("order_dir"):
+            s["stage"] = "day_speech"
+            return
+        sh = s["sheriff"]["seat"]
+        p = self.player(sh)
+        if p["human"]:
+            s["need"] = {
+                "type": "sheriff_order", "seat": sh, "options": ["left", "right"],
+                "prompt": "你是警长：今天从警左还是警右开始发言？",
+                "desc": "警左：从你的下一位玩家（座位号 +1）开始依次发言；警右：从你的上一位玩家（座位号 −1）开始倒序发言；你最后发言。",
+            }
+            return
+        direction = self.ai.choose_sheriff_order(self.ai_ctx(sh))
+        if direction not in ("left", "right"):
+            direction = "left"
+        self._apply_sheriff_order(ds, direction)
+        s["stage"] = "day_speech"
+
+    def _maybe_sheriff_transfer(self, next_ctx: dict) -> bool:
+        """当前警长已出局 → 进入移交警徽 / 撕警徽阶段（返回 True 表示已切换阶段）。"""
+        s = self.s
+        sh = s["sheriff"].get("seat")
+        if not sh or self.player(sh)["alive"]:
+            return False
+        s["sheriff_transfer_next"] = next_ctx
+        s["pending_sheriff_death"] = sh
+        s["stage"] = "sheriff_transfer"
+        return True
+
+    def _step_sheriff_transfer(self):
+        s = self.s
+        sh = s.get("pending_sheriff_death")
+        if not sh:
+            s["stage"] = "dawn"
+            return
+        p = self.player(sh)
+        candidates = self.alive_seats()
+        if p["human"]:
+            s["need"] = {
+                "type": "sheriff_transfer", "seat": sh, "candidates": candidates, "allow_tear": True,
+                "prompt": "你是警长，已经出局：把警徽移交给一名存活玩家，或撕毁警徽？",
+                "desc": "移交：选一名存活玩家成为新警长（继续拥有 1.5 票与决定发言顺序的能力）；撕毁：本局不再有警长。",
+            }
+            return
+        if not self._llm_ok():
+            return
+        res = self.ai.choose_sheriff_transfer(self.ai_ctx(sh), candidates)
+        self._spend_llm()
+        target = res.get("target") if isinstance(res, dict) else None
+        self._resolve_sheriff_transfer(target)
+
+    def _resolve_sheriff_transfer(self, target):
+        s = self.s
+        sh = s.get("pending_sheriff_death")
+        if not sh:
+            return
+        p = self.player(sh)
+        nxt = s.get("sheriff_transfer_next") or {"kind": "after_night"}
+        s["pending_sheriff_death"] = None
+        s["sheriff_transfer_next"] = None
+        if target is not None and target not in self.alive_seats():
+            target = None
+        if target is None:
+            s["sheriff"]["seat"] = None
+            s["sheriff"]["history"].append({"round": s["round"], "type": "torn", "seat": sh, "name": p["name"]})
+            line = f"{sh}号 {p['name']} 撕毁了警徽，本局不再有警长。"
+            s["log"].append(line)
+            self.emit("sheriff_transfer", **{"from": sh, "to": None})
+            self.narrator(line)
+        else:
+            tp = self.player(target)
+            s["sheriff"]["seat"] = target
+            s["sheriff"]["history"].append({"round": s["round"], "type": "transfer", "seat": sh,
+                                             "to": target, "to_name": tp["name"]})
+            line = f"{sh}号 {p['name']} 将警徽移交给 {target}号 {tp['name']}，{target}号 成为新警长。"
+            s["log"].append(line)
+            self.emit("sheriff_transfer", **{"from": sh, "to": target, "to_name": tp["name"]})
+            self.narrator(line)
+        if nxt.get("kind") == "after_banish":
+            self._after_banish(nxt.get("seat"))
+        else:
+            self._after_night_deaths()
 
     def _step_dawn(self):
         self._record_night()
@@ -614,6 +1154,8 @@ class Game:
         if win:
             self._finish(win)
             return
+        if self._maybe_sheriff_transfer({"kind": "after_night"}):
+            return  # 警长夜里出局：先移交警徽 / 撕警徽，再继续遗言与白天流程
         hunter = next((p for p in self.s["players"] if p["role"] == "hunter"), None)
         pending = [d["seat"] for d in self.s["night_state"]["deaths"]]
         if self.s["round"] == 1:
@@ -621,7 +1163,9 @@ class Game:
                 pending.remove(hunter["seat"])  # 猎人开枪/不开枪宣言替代遗言
         else:
             pending = []
-        self._enter_last_words(pending, "day_speech")
+        # 警上自爆吞警徽：公布死讯与遗言后跳过当天白天发言与投票，直接进入黑夜
+        nxt = "next_night" if self.s.get("skip_day1") else "day_speech"
+        self._enter_last_words(pending, nxt)
 
     # ------------------------------------------------------------------ 猎人 / 狼王 开枪
     def _step_hunter_shot(self):
@@ -682,6 +1226,8 @@ class Game:
     # ------------------------------------------------------------------ 遗言
     def _enter_last_words(self, seats: list[int], next_stage: str):
         seats = [s for s in seats if not self.player(s)["alive"]]
+        if next_stage == "day_speech" and self._sheriff_alive():
+            next_stage = "sheriff_order"  # 警长先决定今天从警左 / 警右开始发言，再进入白天发言
         self.s["pending_last_words"] = seats
         self.s["last_words_next"] = next_stage
         self.s["lw_announced"] = None
@@ -736,7 +1282,7 @@ class Game:
             if seat in alive_seats:
                 order.append(seat)
         return {
-            "order": order, "cursor": 0, "announced": False,
+            "order": order, "cursor": 0, "announced": False, "order_dir": None,
             "votes": None, "vote_record": None, "vote_announced": False,
             "pk": None, "pk_record": None, "banished": None, "idiot_reveal": None,
         }
@@ -862,13 +1408,12 @@ class Game:
 
     def _resolve_day_vote(self, ds: dict):
         votes = ds["votes"]
-        tally: dict[int, int] = {}
-        for target in votes.values():
-            if target is not None:
-                tally[target] = tally.get(target, 0) + 1
+        tally = self._tally_votes(votes)          # 警长 1.5 票
+        weights = self._sheriff_weights(votes)
         vote_list = [{"from": v, "to": votes.get(v)} for v in sorted(votes)]
-        ds["vote_record"] = {"votes": vote_list, "tally": {str(k): v for k, v in tally.items()}}
-        self.emit("vote", votes=vote_list, tally=tally, pk=False)
+        ds["vote_record"] = {"votes": vote_list, "tally": {str(k): v for k, v in tally.items()},
+                             **({"weights": weights} if weights else {})}
+        self.emit("vote", votes=vote_list, tally=tally, pk=False, **({"weights": weights} if weights else {}))
         self.s["log"].append(
             f"第{self.s['round']}天投票：" + "，".join(
                 f"{v['from']}号→{v['to']}号" if v["to"] else f"{v['from']}号弃票" for v in vote_list) + "。")
@@ -947,14 +1492,13 @@ class Game:
         if not self._collect_votes(pk, voters, pk_cands=pk_cands):
             return  # 票还没收齐：保持 pk_vote 阶段，下一片继续
         votes = pk["votes"]
-        tally: dict[int, int] = {}
-        for target in votes.values():
-            if target is not None:
-                tally[target] = tally.get(target, 0) + 1
+        tally = self._tally_votes(votes)          # 警长 1.5 票
+        weights = self._sheriff_weights(votes)
         vote_list = [{"from": v, "to": votes.get(v)} for v in sorted(votes)]
         ds["pk_record"] = {"candidates": pk_cands, "votes": vote_list,
-                           "tally": {str(k): v for k, v in tally.items()}}
-        self.emit("vote", votes=vote_list, tally=tally, pk=True)
+                           "tally": {str(k): v for k, v in tally.items()},
+                           **({"weights": weights} if weights else {})}
+        self.emit("vote", votes=vote_list, tally=tally, pk=True, **({"weights": weights} if weights else {}))
         self.s["log"].append(
             f"第{self.s['round']}天 PK 投票：" + "，".join(
                 f"{v['from']}号→{v['to']}号" for v in vote_list) + "。")
@@ -1012,6 +1556,8 @@ class Game:
         if win:
             self._finish(win)
             return
+        if self._maybe_sheriff_transfer({"kind": "after_banish", "seat": seat}):
+            return  # 被放逐的是警长：先移交警徽 / 撕警徽，再进遗言
         self._enter_last_words([seat], "next_night")
 
     # ------------------------------------------------------------------ 狼人自爆
@@ -1021,7 +1567,8 @@ class Game:
         return bool(
             rules.EXPLODE_ENABLED and not self.s["finished"]
             and h["alive"] and rules.is_wolf(h["role"])
-            and self.s["phase"] == "day" and self.s["stage"] in ("day_speech", "pk_speech")
+            and self.s["phase"] == "day"
+            and self.s["stage"] in ("day_speech", "pk_speech", "sheriff_speech", "sheriff_pk_speech")
         )
 
     def explode(self, budget: int | None = None) -> dict:
@@ -1039,7 +1586,8 @@ class Game:
             raise ConflictError("你已经出局了，不能自爆")
         if not rules.is_wolf(h["role"]):
             raise GameError("只有狼人才能自爆")
-        if s["phase"] != "day" or s["stage"] not in ("day_speech", "pk_speech"):
+        if s["phase"] != "day" or s["stage"] not in ("day_speech", "pk_speech",
+                                                     "sheriff_speech", "sheriff_pk_speech"):
             raise ConflictError("只能在白天发言阶段自爆")
         self._do_explode(h["seat"])
         return self.advance(budget)
@@ -1049,6 +1597,7 @@ class Game:
         s = self.s
         p = self.player(seat)
         rname = ROLES[p["role"]]["name"]
+        in_sheriff = s["phase"] == "day" and str(s["stage"]).startswith("sheriff_")
         p["alive"] = False
         p["death"] = {"round": s["round"], "phase": "day", "causes": ["explode"]}
         ds = s.get("day_state")
@@ -1060,6 +1609,25 @@ class Game:
         self.emit("death", seat=seat)
         self.emit("explode", seat=seat, name=p["name"], char=p["char"], role=p["role"],
                   role_name=rname, human=bool(p["human"]))
+        if in_sheriff:
+            # 警上自爆（单爆吞警徽）：警长竞选立即终止、本局无警长；公布昨夜死讯与遗言后跳过当天白天，直接进夜
+            ss = s.get("sheriff_state") or {}
+            ss["exploded"] = seat
+            ss["explode_role"] = p["role"]
+            ss["explode_name"] = p["name"]
+            ss["result"] = {"seat": None, "reason": "exploded"}
+            s["sheriff"]["seat"] = None
+            s["sheriff"]["history"].append({"round": 1, "type": "lost", "seat": None,
+                                             "reason": "exploded", "by": seat})
+            s["skip_day1"] = True
+            self.narrator(
+                f"{seat}号 {p['name']} 自爆，亮明身份【{rname}】！警长竞选立即终止，警徽流失，本局没有警长。")
+            win = self._winner()
+            if win:
+                self._finish(win)
+                return win
+            s["stage"] = "dawn"
+            return None
         self.narrator(
             f"{seat}号 {p['name']} 自爆，亮明身份【{rname}】！当天剩余发言与投票立即终止，直接进入黑夜。")
         win = self._winner()
@@ -1071,11 +1639,19 @@ class Game:
 
     def _finalize_day(self):
         ds = self.s.get("day_state")
-        if not ds:
+        ss = self.s.get("sheriff_state") or {}
+        exploded_sheriff = ss.get("exploded") if ss else None
+        if not ds and not exploded_sheriff:
             return
         r = self.s["round"]
         if any(d["round"] == r for d in self.s["days"]):
             return
+        ds = ds or {}
+        ex_seat = ds.get("exploded")
+        ex_role = ds.get("explode_role")
+        ex_name = ds.get("explode_name")
+        if ex_seat is None and exploded_sheriff:
+            ex_seat, ex_role, ex_name = exploded_sheriff, ss.get("explode_role"), ss.get("explode_name")
         rec = {
             "round": r,
             "vote": ds.get("vote_record"),
@@ -1083,13 +1659,27 @@ class Game:
             "pk_candidates": (ds.get("pk") or {}).get("candidates") if ds.get("pk") else None,
             "banished": ds.get("banished"),
             "banished_role": (self.player(ds["banished"])["role"] if ds.get("banished") else None),
-            "explode": ({"seat": ds["exploded"], "role": ds.get("explode_role"),
-                         "name": ds.get("explode_name")} if ds.get("exploded") else None),
+            "explode": ({"seat": ex_seat, "role": ex_role, "name": ex_name} if ex_seat is not None else None),
             "idiot_reveal": ds.get("idiot_reveal"),
+            "order_dir": ds.get("order_dir"),
+            "sheriff": self._sheriff_record(ss) if r == 1 else None,
             "hunter_shots": [h for h in self.s.get("hunter_shots", [])
                              if h["round"] == r and h.get("phase") == "day"],
         }
         self.s["days"].append(rec)
+
+    def _sheriff_record(self, ss: dict) -> dict | None:
+        """第 1 天警长竞选的复盘档案（仅当本局开启警长时才返回内容）。"""
+        if not self.s["sheriff"].get("enabled") or not ss:
+            return None
+        return {
+            "candidates": list(ss.get("candidates") or []),
+            "withdrawn": list(ss.get("withdrawn") or []),
+            "vote": ss.get("vote_record"),
+            "pk": ss.get("pk_record"),
+            "result": ss.get("result"),
+            "exploded": ss.get("exploded"),
+        }
 
     def _enter_next_night(self):
         self._finalize_day()
@@ -1097,6 +1687,8 @@ class Game:
         self.s["phase"] = "night"
         self.s["stage"] = "night_start"
         self.s["day_state"] = None
+        self.s["skip_day1"] = False
+        self.s["pending_sheriff_death"] = None
         self.s["need"] = None
 
     def _finish(self, win: dict):
@@ -1107,8 +1699,12 @@ class Game:
         self.s["stage"] = "game_over"
         self.s["need"] = None
         self.s["review"] = self._build_review()
-        # 赛后「本局 VIP」评选：全体玩家再投一次票（人类在结算页投，AI 在人类提交时一并收集）
-        self.s["vip"] = {"status": "voting", "votes": [], "tally": {}, "winners": [], "text": ""}
+        # 赛后评选：全体玩家再投一次票——「本局 VIP」（玩得最好）+「本局背锅侠」（玩得最差）；
+        # 对局一结束就让全体 AI 在后台并行投票（与人类在结算页挑选同时进行，见 start_vip_votes），
+        # 人类在结算页一次投出两票，票齐即自动结算
+        self.s["vip"] = {"status": "voting", "votes": [], "tally": {}, "winners": [], "text": "",
+                         "scapegoat_tally": {}, "scapegoat_winners": [], "scapegoat_text": "",
+                         "human_voted": False}
         self.narrator(f"游戏结束，{win['text']}！{win['reason']}。")
         roles = [{
             "seat": p["seat"], "name": p["name"], "char": p["char"], "role": p["role"],
@@ -1117,6 +1713,8 @@ class Game:
         } for p in self.s["players"]]
         self.emit("game_over", winner=win["side"], winner_text=win["text"],
                   reason=win["reason"], roles=roles)
+        # AI 预投票：立刻在后台线程池并发投出 VIP + 背锅侠两票，与人类挑选重叠
+        self.start_vip_votes()
 
     # ------------------------------------------------------------------ 人类操作
     def submit(self, action: dict, budget: int | None = None) -> dict:
@@ -1151,6 +1749,16 @@ class Game:
 
     def _submit_wolf_kill(self, need: dict, action: dict):
         target = self._seat_arg(action.get("target"), need["candidates"], "袭击目标")
+        if need.get("step") == "nominate" and need.get("mates"):
+            # 第一步「指刀」：只记录人类的提议，随后由 AI 狼队友发表意见
+            ns = self.s["night_state"]
+            ns["wolf_nominee"] = target
+            ns["wolf_responded"] = False
+            ns["wolf_votes"] = {}
+            human = self.player(need["seat"])
+            self.s["wolf_log"].append(
+                f"第{self.s['round']}夜 {human['seat']}号 {human['name']}（你）指刀：今晚袭击 {target}号 {self.player(target)['name']}。")
+            return
         self._apply_wolf_target(target)
 
     def _submit_guard(self, need: dict, action: dict):
@@ -1205,7 +1813,7 @@ class Game:
             raise GameError(f"发言不能超过 {MAX_SPEECH_CHARS} 字")
         seat = need["seat"]
         p = self.player(seat)
-        if not p["alive"] and need["kind"] != "last_words":
+        if not p["alive"] and need["kind"] not in ("last_words", "sheriff", "sheriff_pk"):
             raise GameError("你已经出局了")
         kind = need["kind"]
         self.speech_emit(p, text, kind=kind)
@@ -1213,6 +1821,10 @@ class Game:
             self.s["day_state"]["cursor"] += 1
         elif kind == "pk":
             self.s["day_state"]["pk"]["cursor"] += 1
+        elif kind == "sheriff":
+            self.s["sheriff_state"]["speech"]["cursor"] += 1
+        elif kind == "sheriff_pk":
+            self.s["sheriff_state"]["pk"]["cursor"] += 1
         elif kind == "last_words":
             q = self.s["pending_last_words"]
             if q and q[0] == seat:
@@ -1235,6 +1847,53 @@ class Game:
             if ds["votes"] is None:
                 ds["votes"] = {}
             ds["votes"][need["seat"]] = target
+
+    def _submit_sheriff_signup(self, need: dict, action: dict):
+        run = action.get("run")
+        if not isinstance(run, bool):
+            raise GameError("请选择是否上警（run: true / false）")
+        ss = self.s["sheriff_state"]
+        ss["signup"][need["seat"]] = run
+        ss["cursor"] += 1
+
+    def _submit_sheriff_withdraw(self, need: dict, action: dict):
+        wd = action.get("withdraw")
+        if not isinstance(wd, bool):
+            raise GameError("请选择是否退水（withdraw: true / false）")
+        ss = self.s["sheriff_state"]
+        ss["withdraw"][need["seat"]] = wd
+        ss["withdraw_cursor"] += 1
+
+    def _submit_sheriff_vote(self, need: dict, action: dict):
+        target = action.get("target")
+        if target is None:
+            if not need.get("allow_abstain"):
+                raise GameError("本轮必须投票给其中一名玩家")
+        else:
+            target = self._seat_arg(target, need["candidates"], "警长候选人")
+        ss = self.s["sheriff_state"]
+        box = ss["pk"] if need.get("pk") else ss["vote"]
+        if box is None:
+            raise ConflictError("当前不在警长投票阶段")
+        if box.get("votes") is None:
+            box["votes"] = {}
+        box["votes"][need["seat"]] = target
+
+    def _submit_sheriff_order(self, need: dict, action: dict):
+        d = action.get("dir")
+        if d not in ("left", "right"):
+            raise GameError("请选择从警左（left）还是警右（right）开始发言")
+        ds = self.s.get("day_state")
+        if ds is None:
+            ds = self._build_day_state()
+            self.s["day_state"] = ds
+        self._apply_sheriff_order(ds, d)
+
+    def _submit_sheriff_transfer(self, need: dict, action: dict):
+        target = action.get("target")
+        if target is not None:
+            target = self._seat_arg(target, need["candidates"], "移交对象")
+        self._resolve_sheriff_transfer(target)
 
     def _submit_hunter_shoot(self, need: dict, action: dict):
         target = action.get("target")
@@ -1293,6 +1952,8 @@ class Game:
                     words = f"狼队决定袭击 {self._nm(wt)}"
                     if n.get("wolf_self_kill"):
                         words += "（自刀！被刀的正是狼人自己）"
+                    if n.get("wolf_nominee") is not None:
+                        words += f"；你的指刀：{s['human_seat']}号→{n['wolf_nominee']}号"
                     votes = n.get("wolf_votes") or []
                     if votes:
                         words += "；队友密聊：" + "、".join(f"{v['from']}号→{v['to']}号" for v in votes)
@@ -1349,6 +2010,34 @@ class Game:
             d = days.get(r)
             if d:
                 items = []
+                sh_rec = d.get("sheriff") or {}
+                sh_hist = [h for h in ((s.get("sheriff") or {}).get("history") or []) if h.get("round") == r]
+                if sh_rec and not sh_rec.get("exploded"):
+                    scands = sh_rec.get("candidates") or []
+                    swd = sh_rec.get("withdrawn") or []
+                    sres = sh_rec.get("result") or {}
+                    if scands:
+                        stxt = "上警：" + "、".join(f"{c}号" for c in scands)
+                        if swd:
+                            stxt += "；退水：" + "、".join(f"{c}号" for c in swd)
+                        items.append({"icon": "👮", "text": stxt, "tone": "sheriff"})
+                    svote = sh_rec.get("vote")
+                    if svote:
+                        items.append({"icon": "👮", "text": f"警长投票：{self._vote_text(svote.get('votes'))}", "tone": "vote"})
+                    spk = sh_rec.get("pk")
+                    if spk:
+                        items.append({"icon": "👮", "text": f"警长 PK 投票：{self._vote_text(spk.get('votes'))}", "tone": "vote"})
+                    if sres.get("seat"):
+                        items.append({"icon": "👮", "text": f"{self._nm(sres['seat'])} 当选警长（放逐投票 1.5 票、决定每天发言顺序）", "tone": "sheriff"})
+                    elif sres:
+                        items.append({"icon": "👮", "text": "警徽流失，本局没有警长", "tone": "day"})
+                    elif not scands:
+                        items.append({"icon": "👮", "text": "警长竞选：无人上警，警徽流失", "tone": "day"})
+                for h in sh_hist:
+                    if h.get("type") == "transfer":
+                        items.append({"icon": "👮", "text": f"{self._nm(h['seat'])} 将警徽移交给 {self._nm(h['to'])}", "tone": "sheriff"})
+                    elif h.get("type") == "torn":
+                        items.append({"icon": "👮", "text": f"{self._nm(h['seat'])} 撕毁了警徽，本局不再有警长", "tone": "day"})
                 ex = d.get("explode")
                 if ex:
                     items.append({"icon": "💥",
@@ -1507,92 +2196,261 @@ class Game:
         pool = [q["seat"] for q in winners] or cands
         return self.ai.rng.choice(pool)
 
-    def _collect_vip_votes(self, ai_players: list[dict]) -> list[dict]:
-        if not ai_players:
-            return []
-        s = self.s
-        jobs = []
-        for p in ai_players:
-            cands = [q["seat"] for q in s["players"] if q["seat"] != p["seat"]]
-            jobs.append((p, self._vip_ctx(p["seat"]), cands))
+    def _vip_fallback_scapegoat(self, seat: int, exclude: int | None = None) -> int | None:
+        """背锅侠兜底：从候选（除自己、除 VIP）里优先挑落败方，再随机。"""
+        cands = [p["seat"] for p in self.s["players"] if p["seat"] != seat and p["seat"] != exclude]
+        if not cands:
+            return None
+        side = (self.s.get("winner") or {}).get("side")
+        losers = [q["seat"] for q in self.s["players"] if q["seat"] in cands
+                  and side and ROLES[q["role"]]["camp"] != side]
+        return self.ai.rng.choice(losers or cands)
 
-        def work(job):
-            p, ctx, cands = job
-            try:
-                res = self.ai.vote_vip(ctx, cands)
-            except Exception:  # noqa: BLE001
-                LOG.warning("VIP 投票失败，使用启发式：%s", p["seat"], exc_info=True)
-                res = {}
-            t = res.get("target") if isinstance(res, dict) else None
-            if t not in cands:
-                t = self._vip_fallback_target(p["seat"])
-            reason = str((res or {}).get("reason") or "").strip()[:40] or "这局发挥最好。"
-            return {"seat": p["seat"], "name": p["name"], "char": p["char"],
-                    "target": t, "target_name": self.player(t)["name"] if t else "",
-                    "reason": reason, "human": False}
+    def _vip_vote_one(self, p: dict, ctx: dict, cands: list[int]) -> dict:
+        """单个 AI 玩家投出 VIP + 背锅侠两票（在后台线程执行）：LLM 返回不合法/异常时走启发式兜底。"""
+        seat = p["seat"]
+        try:
+            res = self.ai.vote_vip(ctx, cands)
+        except Exception:  # noqa: BLE001
+            LOG.warning("VIP/背锅侠投票失败，使用启发式：%s", seat, exc_info=True)
+            res = {}
+        if not isinstance(res, dict):
+            res = {}
+        t = res.get("target")
+        if isinstance(t, bool) or t not in cands:
+            t = self._vip_fallback_target(seat)
+        sc = res.get("scapegoat")
+        if isinstance(sc, bool) or sc not in cands or sc == t:
+            sc = self._vip_fallback_scapegoat(seat, exclude=t)
+        reason = str(res.get("reason") or "").strip()[:40] or "这局发挥最好。"
+        sc_reason = str(res.get("scapegoat_reason") or "").strip()[:40] or "这局发挥最差。"
+        return {"seat": seat, "name": p["name"], "char": p["char"],
+                "target": t, "target_name": self.player(t)["name"] if t else "",
+                "reason": reason,
+                "scapegoat": sc, "scapegoat_name": self.player(sc)["name"] if sc else "",
+                "scapegoat_reason": sc_reason,
+                "human": False}
 
-        if len(jobs) == 1:
-            return [work(jobs[0])]
-        with ThreadPoolExecutor(max_workers=min(3, len(jobs))) as ex:
-            return list(ex.map(work, jobs))
+    def _vip_emergency_vote(self, p: dict) -> dict | None:
+        """极端兜底：连启发式都出错时也补一张合法票，保证票数等于人数。"""
+        t = self._vip_fallback_target(p["seat"])
+        if t is None:
+            return None
+        sc = self._vip_fallback_scapegoat(p["seat"], exclude=t)
+        return {"seat": p["seat"], "name": p["name"], "char": p["char"],
+                "target": t, "target_name": self.player(t)["name"], "reason": "这局发挥最好。",
+                "scapegoat": sc, "scapegoat_name": self.player(sc)["name"] if sc else "",
+                "scapegoat_reason": "这局发挥最差。", "human": False}
 
-    def vip_vote(self, target) -> dict:
-        """赛后 VIP 评选：人类玩家投票 + 并发收集全体 AI 玩家的投票 → 统计本局 VIP。"""
-        s = self.s
-        if not s["finished"]:
-            raise GameError("本局尚未结束，不能进行 VIP 评选")
-        v = s.get("vip")
-        if not v:
-            raise GameError("本局不支持 VIP 评选")
+    def _vip_all_voted(self, v: dict) -> bool:
+        """全体玩家（人类 + AI）是否都已投出两票。"""
+        return len({x.get("seat") for x in (v.get("votes") or [])}) >= len(self.s["players"])
+
+    def _finalize_vip_locked(self, v: dict) -> bool:
+        """（持 _vip_lock 调用）票齐后统计本局 VIP 与背锅侠并落定 done。"""
         if v.get("status") == "done":
-            raise ConflictError("本局 VIP 评选已经完成")
-        human = self.human()
-        candidates = [p["seat"] for p in s["players"] if p["seat"] != human["seat"]]
-        target = self._seat_arg(target, candidates, "VIP 候选人")
-        votes = [{
-            "seat": human["seat"], "name": human["name"], "char": human["char"],
-            "target": target, "target_name": self.player(target)["name"],
-            "reason": "我认为这局他/她玩得最好", "human": True,
-        }]
-        votes += self._collect_vip_votes([p for p in s["players"] if not p["human"]])
-        votes.sort(key=lambda x: x["seat"])
-        tally: Counter = Counter(x["target"] for x in votes if x["target"] is not None)
-        top = max(tally.values()) if tally else 0
-        winners = sorted(t for t, c in tally.items() if c == top) if top else []
-        if len(winners) == 1:
-            text = f"本局 VIP：{self._nm(winners[0])}（{tally[winners[0]]} 票）"
-        elif winners:
-            text = "本局 VIP 并列：" + "、".join(f"{self._nm(w)}（{tally[w]} 票）" for w in winners)
-        else:
-            text = "本局 VIP：无人得票"
+            return False
+        votes = sorted(v.get("votes") or [], key=lambda x: x["seat"])
+        tally: Counter = Counter(x["target"] for x in votes if x.get("target") is not None)
+        sc_tally: Counter = Counter(x["scapegoat"] for x in votes if x.get("scapegoat") is not None)
+        winners, text = self._vip_tally(tally, "本局 VIP")
+        sc_winners, sc_text = self._vip_tally(sc_tally, "本局背锅侠")
         v.update({
             "status": "done", "votes": votes,
             "tally": {str(k): c for k, c in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))},
             "winners": winners, "text": text,
+            "scapegoat_tally": {str(k): c for k, c in sorted(sc_tally.items(), key=lambda kv: (-kv[1], kv[0]))},
+            "scapegoat_winners": sc_winners, "scapegoat_text": sc_text,
         })
-        s["log"].append(f"【本局 VIP】{text}")
-        s["version"] += 1
-        return self.view()
+        self.s["log"].append(f"【本局 VIP】{text}")
+        self.s["log"].append(f"【本局背锅侠】{sc_text}")
+        self.s["version"] += 1
+        return True
+
+    def _vip_notify_done(self):
+        cb = self.on_vip_done
+        if cb:
+            try:
+                cb()
+            except Exception:  # noqa: BLE001
+                LOG.exception("赛后评选完成回调失败（落盘）")
+
+    def _vip_job(self, p: dict, ctx: dict, cands: list[int]):
+        """后台线程任务：投一张 AI 的两票并记录；若是最后一张且人类已投 → 立即结算落定。"""
+        vote = None
+        try:
+            vote = self._vip_vote_one(p, ctx, cands)
+        except Exception:  # noqa: BLE001
+            LOG.exception("赛后评选票生成失败，使用紧急兜底：%s号", p["seat"])
+            try:
+                vote = self._vip_emergency_vote(p)
+            except Exception:  # noqa: BLE001
+                LOG.exception("赛后评选紧急兜底也失败：%s号", p["seat"])
+        seat = p["seat"]
+        finalized = False
+        with self._vip_lock:
+            self._vip_futures.pop(seat, None)   # 本任务已结束（是否重投由 start_vip_votes 按 votes 判断）
+            v = self.s.get("vip")
+            if vote is not None and v and v.get("status") == "voting":
+                votes = v.setdefault("votes", [])
+                if not any(x.get("seat") == seat for x in votes):
+                    votes.append(vote)
+                    votes.sort(key=lambda x: x["seat"])
+                if v.get("human_voted") and self._vip_all_voted(v):
+                    finalized = self._finalize_vip_locked(v)
+        if finalized:
+            self._vip_notify_done()
+        return vote
+
+    def start_vip_votes(self) -> int:
+        """把尚未投票的 AI 玩家提交到后台线程池并发投票（幂等，不阻塞）。
+
+        对局一结束（_finish）自动调用：AI 的票与人类在结算页挑选同时进行，不用等人类点提交；
+        页面轮询 /state 的 vip.voted 即可看到「已有 X 个玩家投票」。返回本次新提交的任务数。"""
+        if not self.s.get("finished"):
+            return 0
+        with self._vip_lock:
+            v = self.s.get("vip")
+            if not v or v.get("status") != "voting":
+                return 0
+            have = {x.get("seat") for x in (v.get("votes") or [])}
+            jobs = []
+            for p in self.s["players"]:
+                if p.get("human") or p["seat"] in have or p["seat"] in self._vip_futures:
+                    continue
+                cands = [q["seat"] for q in self.s["players"] if q["seat"] != p["seat"]]
+                jobs.append((p, self._vip_ctx(p["seat"]), cands))
+            for p, ctx, cands in jobs:
+                seat = p["seat"]
+                fut = _VIP_VOTE_POOL.submit(self._vip_job, p, ctx, cands)
+                self._vip_futures[seat] = fut
+
+                def _cleanup(f, seat=seat):
+                    with self._vip_lock:
+                        if self._vip_futures.get(seat) is f:
+                            self._vip_futures.pop(seat, None)
+
+                fut.add_done_callback(_cleanup)
+            return len(jobs)
+
+    def _vip_tally(self, tally: Counter, label: str) -> tuple[list[int], str]:
+        """按票数统计当选者（最高票并列则并列当选）与结果文案（带座位号）。"""
+        top = max(tally.values()) if tally else 0
+        winners = sorted(t for t, c in tally.items() if c == top) if top else []
+        if len(winners) == 1:
+            text = f"{label}：{self._nm(winners[0])}（{tally[winners[0]]} 票）"
+        elif winners:
+            text = f"{label} 并列：" + "、".join(f"{self._nm(w)}（{tally[w]} 票）" for w in winners)
+        else:
+            text = f"{label}：无人得票"
+        return winners, text
+
+    def vip_vote(self, target, scapegoat=None) -> dict:
+        """人类提交两票（本局 VIP + 本局背锅侠）。AI 的票已在后台并行投出（start_vip_votes）；
+        若 AI 还没投完，本方法不阻塞：返回 status=voting 的视图（含 voted/total/human_voted 进度），
+        等后台最后一张票落定后自动结算为 done，前端轮询 /state 即可。"""
+        s = self.s
+        if not s["finished"]:
+            raise GameError("本局尚未结束，不能进行赛后评选")
+        v = s.get("vip")
+        if not v:
+            raise GameError("本局不支持赛后评选")
+        human = self.human()
+        finalized = False
+        with self._vip_lock:
+            if v.get("status") == "done":
+                raise ConflictError("本局赛后评选已经完成")
+            if v.get("human_voted"):
+                raise ConflictError("你已提交过评选票，正在等待其他玩家投票")
+            candidates = [p["seat"] for p in s["players"] if p["seat"] != human["seat"]]
+            target = self._seat_arg(target, candidates, "VIP 候选人")
+            scapegoat = self._seat_arg(scapegoat, candidates, "背锅侠候选人")
+            if scapegoat == target:
+                raise GameError("本局 VIP 和背锅侠不能投给同一位玩家")
+            votes = v.setdefault("votes", [])
+            votes.append({
+                "seat": human["seat"], "name": human["name"], "char": human["char"],
+                "target": target, "target_name": self.player(target)["name"],
+                "reason": "我认为这局他/她玩得最好",
+                "scapegoat": scapegoat, "scapegoat_name": self.player(scapegoat)["name"],
+                "scapegoat_reason": "我认为这局他/她玩得最差",
+                "human": True,
+            })
+            votes.sort(key=lambda x: x["seat"])
+            v["human_voted"] = True
+            if self._vip_all_voted(v):
+                finalized = self._finalize_vip_locked(v)
+            else:
+                s["version"] += 1
+            out = self.view()
+        if finalized:
+            self._vip_notify_done()
+        self.start_vip_votes()     # 幂等：确保尚未投的 AI 也在后台投票（旧存档恢复等场景）
+        return out
 
     def _vip_view(self) -> dict | None:
-        v = self.s.get("vip")
-        if not v:
-            return None
-        if v.get("status") != "done":
-            human = self.human()
-            return {
-                "status": "voting",
-                "candidates": [{
-                    "seat": p["seat"], "name": p["name"], "char": p["char"],
-                    "role_name": ROLES[p["role"]]["name"], "human": p["human"],
-                } for p in self.s["players"] if p["seat"] != human["seat"]],
-            }
-        tally = [{"seat": int(k), "name": self.player(int(k))["name"], "votes": c}
-                 for k, c in v.get("tally", {}).items()]
-        return {"status": "done", "votes": v.get("votes", []), "tally": tally,
-                "winners": v.get("winners", []), "text": v.get("text", "")}
+        with self._vip_lock:
+            v = self.s.get("vip")
+            if not v:
+                return None
+            if v.get("status") != "done":
+                human = self.human()
+                votes = v.get("votes") or []
+                return {
+                    "status": "voting",
+                    "candidates": [{
+                        "seat": p["seat"], "name": p["name"], "char": p["char"],
+                        "role_name": ROLES[p["role"]]["name"], "human": p["human"],
+                    } for p in self.s["players"] if p["seat"] != human["seat"]],
+                    # 进度：已投出两票的玩家数（后台 AI 已投完的 + 人类已提交的）/ 总人数
+                    # 注意：未 done 前只给人数，不公布任何人的具体票型（votes 不对外）
+                    "voted": len({x.get("seat") for x in votes}),
+                    "total": len(self.s["players"]),
+                    "human_voted": bool(v.get("human_voted")),
+                }
+            tally = [{"seat": int(k), "name": self.player(int(k))["name"], "votes": c}
+                     for k, c in v.get("tally", {}).items()]
+            sc_tally = [{"seat": int(k), "name": self.player(int(k))["name"], "votes": c}
+                        for k, c in (v.get("scapegoat_tally") or {}).items()]
+            return {"status": "done", "votes": v.get("votes", []), "tally": tally,
+                    "winners": v.get("winners", []), "text": v.get("text", ""),
+                    "scapegoat_tally": sc_tally,
+                    "scapegoat_winners": v.get("scapegoat_winners") or [],
+                    "scapegoat_text": v.get("scapegoat_text") or ""}
 
     # ------------------------------------------------------------------ 视图
+    def _sheriff_view(self) -> dict:
+        """前端 / AI 可见的警长状态（不含隐藏信息）。"""
+        s = self.s
+        sh = s.get("sheriff") or {}
+        ss = s.get("sheriff_state") or {}
+        enabled = bool(sh.get("enabled"))
+        result = ss.get("result")
+        seat = sh.get("seat")
+        if not enabled:
+            status = "disabled"
+        elif seat:
+            status = "elected"
+        elif result:
+            status = "lost"
+        elif str(s["stage"]).startswith("sheriff_"):
+            status = "pending"
+        else:
+            status = "none"
+        cands = list(ss.get("candidates") or [])
+        wd = list(ss.get("withdrawn") or [])
+        return {
+            "enabled": enabled,
+            "seat": seat,
+            "status": status,
+            "candidates": cands,
+            "withdrawn": wd,
+            "remaining": [c for c in cands if c not in wd] if cands else [],
+            "vote": ss.get("vote_record"),
+            "pk": ss.get("pk_record"),
+            "history": list(sh.get("history") or []),
+        }
+
     def _phase_label(self) -> str:
         stage = self.s["stage"]
         label = PHASE_LABELS.get(stage, stage)
@@ -1613,6 +2471,7 @@ class Game:
                 "seat": p["seat"], "char": p["char"], "name": p["name"],
                 "alive": p["alive"], "human": p["human"],
                 "idiot_revealed": s["idiot"]["revealed"] == p["seat"],
+                "sheriff": s["sheriff"].get("seat") == p["seat"],
                 "death": None if p["alive"] else {
                     "round": p["death"]["round"], "phase": p["death"]["phase"]},
             }
@@ -1628,6 +2487,7 @@ class Game:
             "role_desc": ROLES[human["role"]]["desc"],
             "role_short": ROLES[human["role"]]["short"],
             "alive": human["alive"],
+            "sheriff": s["sheriff"].get("seat") == human["seat"],
         }
         if rules.is_wolf(human["role"]):
             human_info["teammates"] = [
@@ -1658,10 +2518,12 @@ class Game:
             "engine": s.get("engine") or DEFAULT_ENGINE,
             "thinking": s.get("thinking"),
             "board_info": {"id": board["id"], "name": board["name"], "subtitle": board["subtitle"],
-                           "players": board["players"], "roles": dict(board["roles"])},
+                           "players": board["players"], "roles": dict(board["roles"]),
+                           "sheriff": bool(board.get("sheriff"))},
             "seats": seats, "human": human_info,
             "alive_seats": [p["seat"] for p in alive],
             "talk_order": (s["day_state"] or {}).get("order") if s["stage"] == "day_speech" else None,
+            "sheriff": self._sheriff_view(),
             "can_explode": self.can_human_explode(),
             "log": list(s["log"]),
             "finished": s["finished"], "winner": s["winner"],
@@ -1673,6 +2535,11 @@ class Game:
     # ------------------------------------------------------------------ 存档
     def snapshot(self) -> dict:
         return self.s
+
+    def snapshot_json(self) -> str:
+        """线程安全地序列化整局状态（后台预投票线程可能正在写 vip.votes，落盘前须持锁）。"""
+        with self._vip_lock:
+            return json.dumps(self.s, ensure_ascii=False)
 
     @classmethod
     def restore(cls, state: dict, llm=None) -> "Game":
@@ -1686,4 +2553,41 @@ class Game:
         state.setdefault("hunter_shots", [])
         state.setdefault("review", None)
         state.setdefault("vip", None)
+        state.setdefault("sheriff", {"enabled": False, "seat": None, "history": []})
+        state.setdefault("sheriff_state", None)
+        state.setdefault("sheriff_transfer_next", None)
+        state.setdefault("pending_sheriff_death", None)
+        state.setdefault("skip_day1", False)
+
+        # 存档 JSON 往返后，以座位号为键的 dict 会变成字符串键：还原为 int 键
+        # （警长竞选 signup/withdraw、警长/放逐投票 votes、狼队投票 wolf_votes），
+        # 否则刷新 / 重启后 1.5 票权重、退水结果、候选人统计会错位。
+        def _int_keys(d):
+            out = {}
+            for k, v in d.items():
+                try:
+                    out[int(k)] = v
+                except (TypeError, ValueError):
+                    out[k] = v
+            return out
+
+        ss = state.get("sheriff_state")
+        if isinstance(ss, dict):
+            for _k in ("signup", "withdraw"):
+                if isinstance(ss.get(_k), dict):
+                    ss[_k] = {int(k): bool(v) for k, v in ss[_k].items() if str(k).lstrip("-").isdigit()}
+            for _box in ("vote", "pk"):
+                _b = ss.get(_box)
+                if isinstance(_b, dict) and isinstance(_b.get("votes"), dict):
+                    _b["votes"] = _int_keys(_b["votes"])
+        _ds = state.get("day_state")
+        if isinstance(_ds, dict):
+            if isinstance(_ds.get("votes"), dict):
+                _ds["votes"] = _int_keys(_ds["votes"])
+            _pk = _ds.get("pk")
+            if isinstance(_pk, dict) and isinstance(_pk.get("votes"), dict):
+                _pk["votes"] = _int_keys(_pk["votes"])
+        _ns = state.get("night_state")
+        if isinstance(_ns, dict) and isinstance(_ns.get("wolf_votes"), dict):
+            _ns["wolf_votes"] = _int_keys(_ns["wolf_votes"])
         return cls(state, llm=llm)

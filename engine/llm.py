@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """LLM 客户端与引擎注册表：OpenAI 兼容接口（Splash 本地 Qwen4 / Ollama 云端 DeepSeek）。
 
-默认引擎：DeepSeek 1214（deepseek-v4.1-flash:1214-cloud），开启 thinking、思考强度 medium（中，默认）。
+默认引擎：DeepSeek 1214（deepseek-v4.1-flash:1214-cloud），开启 thinking、思考强度 high（高，默认）。
 注意：开启思考后 reasoning 与正文共用 max_tokens 预算，必须在正文预算上追加思考预算，
 否则思考会把 token 吃光导致正文为空（finish_reason=length）。
 """
@@ -27,15 +27,15 @@ DEFAULT_ENGINE = "deepseek"
 THINKING_EXTRA_TOKENS = {"low": 768, "medium": 1536, "high": 2560, "max": 3584}
 THINKING_RETRY_EXTRA = 2048
 
-# 思考强度档位（开 thinking 的引擎可选；缺省 medium「中」）
+# 思考强度档位（开 thinking 的引擎可选；缺省 high「高」）
 THINKING_LEVELS = [
     {"id": "max", "name": "最大", "desc": "思考最深入 · 最慢"},
-    {"id": "high", "name": "高", "desc": "较深入"},
-    {"id": "medium", "name": "中", "desc": "默认 · 均衡"},
+    {"id": "high", "name": "高", "desc": "默认 · 较深入"},
+    {"id": "medium", "name": "中", "desc": "均衡"},
     {"id": "low", "name": "低", "desc": "最快 · 思考最短"},
 ]
 THINKING_IDS = [x["id"] for x in THINKING_LEVELS]
-DEFAULT_THINKING = "medium"
+DEFAULT_THINKING = "high"
 
 # 思考耗尽 token 预算（正文为空、finish_reason=length）后的降档重试：原档位 → 重试档位。
 # 不降档、只追加预算硬重试，往往再烧 20–30 s 仍为空，最后只能退回启发式（合计白等 ~50 s）；
@@ -52,7 +52,7 @@ class LLMError(RuntimeError):
 def _deepseek_reasoning() -> str | None:
     raw = os.environ.get("WEREWOLF_DEEPSEEK_REASONING")
     if raw is None:
-        return "medium"  # 缺省：开 thinking，思考强度「中」（可在大厅改档，或用环境变量全局覆盖）
+        return "high"  # 缺省：开 thinking，思考强度「高」（可在大厅改档，或用环境变量全局覆盖）
     return raw.strip() or None
 
 
@@ -77,8 +77,8 @@ def engine_specs() -> list[dict]:
             "short": "DeepSeek",
             "model": os.environ.get("WEREWOLF_DEEPSEEK_MODEL") or DEEPSEEK_MODEL,
             "base_url": os.environ.get("WEREWOLF_DEEPSEEK_URL") or DEEPSEEK_BASE_URL,
-            "desc": "DeepSeek-V4.1 Flash 1214 · 思考强度 Medium（默认）· Ollama 云端",
-            # 默认开启 thinking，思考强度 medium（可在大厅改档；WEREWOLF_DEEPSEEK_REASONING 可全局覆盖，none 关闭）
+            "desc": "DeepSeek-V4.1 Flash 1214 · 思考强度 High（默认）· Ollama 云端",
+            # 默认开启 thinking，思考强度 high（可在大厅改档；WEREWOLF_DEEPSEEK_REASONING 可全局覆盖，none 关闭）
             "reasoning_effort": _deepseek_reasoning(),
             "thinking": True,
             "timeout": float(os.environ.get("WEREWOLF_DEEPSEEK_TIMEOUT") or 90.0),
@@ -119,6 +119,12 @@ class LLMClient:
         """克隆一个只改思考强度、其余配置相同的客户端（对局级思考档位选择用）。"""
         return LLMClient(base_url=self.base_url, model=self.model, timeout=self.timeout,
                          engine_id=self.engine_id, reasoning_effort=effort, api_key=self.api_key)
+
+    def with_timeout(self, timeout: float) -> "LLMClient":
+        """克隆一个只改超时、其余配置相同的客户端（ASR 校准按剩余预算收紧超时用）。"""
+        return LLMClient(base_url=self.base_url, model=self.model, timeout=float(timeout),
+                         engine_id=self.engine_id, reasoning_effort=self.reasoning_effort,
+                         api_key=self.api_key)
 
     def _thinking_on(self, effort=_UNSET) -> bool:
         e = self.reasoning_effort if effort is _UNSET else effort

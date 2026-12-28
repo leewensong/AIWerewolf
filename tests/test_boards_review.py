@@ -28,7 +28,9 @@ WOLFKING_ROLES = ["wolf", "wolf", "wolf", "wolfking", "seer", "witch", "hunter",
 class TestBoards(unittest.TestCase):
     def test_all_boards_new_game(self):
         expected = {"9p_yunvlie": 9, "10p_yunvlie": 10, "12p_yunvlieshou": 12,
-                    "12p_yunvliebai": 12, "12p_langwang_shouwei": 12}
+                    "12p_yunvliebai": 12, "12p_langwang_shouwei": 12,
+                    "9p_yunvlie_jz": 9, "10p_yunvlie_jz": 10, "12p_yunvliebai_jz": 12,
+                    "12p_yunvlieshou_jz": 12, "12p_langwang_shouwei_jz": 12}
         for bid, board in rules.BOARDS.items():
             self.assertEqual(board["players"], expected[bid])
             self.assertEqual(sum(board["roles"].values()), board["players"])
