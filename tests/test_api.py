@@ -1046,17 +1046,24 @@ class ApiTestCase(AioHTTPTestCase):
         js1 = await (await self.client.get("/static/app.js")).text()
         for needle in ("sheriff_signup", "sheriff_withdraw", "sheriff_vote", "sheriff_order",
                        "sheriff_transfer", "renderSheriffSignupNeed", "renderSheriffTransferNeed",
-                       "handleSheriffElected", "is-sheriff", "seat-sheriff"):
+                       "handleSheriffElected", "is-sheriff", "seat-sheriff",
+                       "sheriffCandidateSets", "is-candidate", "is-withdrawn", "seat-candidate", "seat-withdrawn"):
             self.assertIn(needle, js1)
         js2 = await (await self.client.get("/v2/app.js")).text()
         for needle in ("sheriff_signup", "sheriff_withdraw", "sheriff_vote", "sheriff_order",
                        "sheriff_transfer", "renderSheriffSignupNeed", "renderSheriffTransferNeed",
-                       "handleSheriffElected", "is-sheriff", "seat-sheriff"):
+                       "handleSheriffElected", "is-sheriff", "seat-sheriff",
+                       "sheriffCandidateSets", "is-candidate", "is-withdrawn", "seat-candidate", "seat-withdrawn"):
             self.assertIn(needle, js2)
         css1 = await (await self.client.get("/static/style.css")).text()
         self.assertIn(".seat.is-sheriff .seat-sheriff", css1)
+        self.assertIn(".seat.is-candidate .seat-candidate", css1)
+        self.assertIn(".seat.is-withdrawn .seat-withdrawn", css1)
         css2 = await (await self.client.get("/v2/style.css")).text()
         self.assertIn(".seat.is-sheriff .seat-sheriff", css2)
+        self.assertIn(".seat.is-candidate .seat-candidate", css2)
+        self.assertIn(".seat.is-withdrawn .seat-withdrawn", css2)
+        self.assertIn(".cast-item.is-candidate::after", css2)
 
         # 开局：带警长 9 人板
         r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "board": "9p_yunvlie_jz"})
@@ -1173,6 +1180,84 @@ class ApiTestCase(AioHTTPTestCase):
         r = await self.client.post(f"/api/game/{sid}/action",
                                    json={"version": cur["state"]["version"], "run": True})
         self.assertIn(r.status, (400, 409))
+
+    # ------------------------------------------------------------------ V2 数字人引擎切换
+    async def test_15_face_engine_switch(self):
+        """V2 大厅数字人引擎选择：默认 lite 不启 worker；POST /api/face/standard 按需拉起；off 拒绝；前端静态钩子。"""
+        import workers.manager as mgr
+        from workers.manager import FaceWorker
+        from aiohttp.test_utils import TestClient, TestServer
+
+        w = FaceWorker(mode="lite")
+        st = w.status()
+        self.assertTrue(st["standard_available"])
+        self.assertFalse(st["standard_ready"])
+        self.assertFalse(st["alive"])
+        # 非阻塞 ensure_worker：Python 缺失时记录错误并返回 False，不改变默认 lite 模式
+        old_python = mgr.PYTHON
+        try:
+            mgr.PYTHON = Path("/nonexistent/python-for-face-worker")
+            self.assertFalse(w.ensure_worker(timeout=1.0))
+            self.assertIn("not found", w.error or "")
+            self.assertEqual(w.mode, "lite")
+            self.assertFalse(w.needs_worker)
+        finally:
+            mgr.PYTHON = old_python
+
+        app2 = srv.build_app(llm_client=None, tts_enabled=False, face_enabled=True, face_mode="lite")
+        async with TestClient(TestServer(app2)) as client2:
+            h = await (await client2.get("/api/health")).json()
+            f = h["face"]
+            self.assertEqual((f["mode"], f["enabled"], f["ready"], f["alive"]), ("lite", True, True, False))
+            self.assertFalse(f["standard_ready"])
+            self.assertTrue(f["standard_available"])
+
+            # 用假 ensure_worker 模拟按需拉起（不加载真实 RealFaceXG 模型）：POST 幂等启动，status 立即可查
+            calls = []
+            def fake_ensure(timeout=120.0):
+                calls.append(timeout)
+                app2["face"].port = 45678
+                app2["face"].load_s = 1.25
+                return True
+            app2["face"].ensure_worker = fake_ensure
+            r = await client2.post("/api/face/standard")
+            self.assertEqual(r.status, 200, await r.text())
+            data = await r.json()
+            self.assertEqual(len(calls), 1)
+            f2 = data["face"]
+            self.assertEqual(f2["mode"], "lite")   # 服务端默认模式保持不变，其他用户仍走轻量版
+            self.assertTrue(f2["standard_ready"])
+            self.assertEqual(f2["port"], 45678)
+            self.assertEqual(f2["load_s"], 1.25)
+            # ?fresh=1 跳过 health 2s 缓存，能立刻看到 standard_ready
+            h2 = await (await client2.get("/api/health?fresh=1")).json()
+            self.assertTrue(h2["face"]["standard_ready"])
+
+            # V2 页面与静态资源：新增数字人引擎选择器、按需标准版接口、动态 import frames.js
+            html2 = await (await client2.get("/v2/")).text()
+            self.assertIn('id="face-engine-row"', html2)
+            self.assertIn('id="face-engine-hint"', html2)
+            self.assertIn("数字人引擎", html2)
+            js2 = await (await client2.get("/v2/app.js")).text()
+            for needle in ("STANDARD_MODULE_URL = './frames.js'", "werewolf.v2.faceEngine", "faceStandardReady",
+                           "effectiveFaceEngine", "ensureStandardWorker", "/face/standard", "standard_ready",
+                           "loadStandardModule", "createGameLite", "canDrag: () => this.mode !== 'lite'",
+                           "face.mode === 'standard'", "face.mode === 'off'"):
+                self.assertIn(needle, js2)
+            self.assertNotIn("import { portrait } from './frames.js'", js2)
+            css2 = await (await client2.get("/v2/style.css")).text()
+            for needle in (".face-row", ".face-card", ".fc-sub", ".face-card.selected"):
+                self.assertIn(needle, css2)
+
+        app3 = srv.build_app(llm_client=None, tts_enabled=False, face_enabled=False, face_mode="off")
+        async with TestClient(TestServer(app3)) as client3:
+            h3 = await (await client3.get("/api/health")).json()
+            self.assertFalse(h3["face"]["enabled"])
+            self.assertFalse(h3["face"]["standard_ready"])
+            r = await client3.post("/api/face/standard")
+            self.assertEqual(r.status, 409)
+            body = await r.json()
+            self.assertIn("数字人已关闭", body.get("error", ""))
 
 
 if __name__ == "__main__":

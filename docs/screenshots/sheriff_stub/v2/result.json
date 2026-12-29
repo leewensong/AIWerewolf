@@ -12,17 +12,42 @@
       "sheriffSeatsBefore": 0
     },
     "speech": {
-      "needPrompt": "警长竞选：轮到你（8号）做警上发言",
+      "needPrompt": "警长竞选：轮到你（2号）做警上发言",
       "title": "",
       "desc": "",
       "fdHint": "第1天警长竞选：说明你为什么适合当警长（真预言家请报查验与警徽流；狼人可以悍跳）。 点击麦克风开始说话（10–200 字，说完自动停下）",
       "priorSheriffLogLines": [
-        "第1天 警上发言 1号 老穆：我是 1 号，我上警是想带节奏。听完前面的发言，2号 最像有问题，警徽给我，我带队先出 2 号。",
-        "第1天 警上发言 2号 糖糖：我是 2 号好人，上警是为了帮好人拿警徽。我认为 1号 的发言最可疑，警徽可以给我，我会认真归票，不让狼人带偏节奏。",
-        "第1天 警上发言 5号 海棠：我是 5 号好人，上警是为了帮好人拿警徽。我认为 2号 的发言最可疑，警徽可以给我，我会认真归票，不让狼人带偏节奏。",
-        "—— 警长竞选：轮到你（8号）做警上发言 ——"
+        "第1天 警上发言 1号 陈实：我是 1 号，我上警是想带节奏。听完前面的发言，3号 最像有问题，警徽给我，我带队先出 3 号。",
+        "—— 警长竞选：轮到你（2号）做警上发言 ——"
       ],
       "sendEnabled": true
+    },
+    "candidateMark": {
+      "stage": "sheriff_speech",
+      "sheriffStatus": "pending",
+      "stateCands": [
+        1,
+        2,
+        3,
+        5,
+        7
+      ],
+      "seatDom": [
+        1,
+        2,
+        3,
+        5,
+        7
+      ],
+      "castDom": [
+        1,
+        2,
+        3,
+        5,
+        7
+      ],
+      "badgeVisible": true,
+      "badgeText": "上"
     },
     "withdraw": {
       "title": "是否退水（退出警长竞选）？",
@@ -31,45 +56,67 @@
       "withdrawBtn": "退水",
       "stayBtn": "坚持竞选"
     },
+    "withdrawMark": {
+      "stage": "sheriff_withdraw",
+      "withdrawn": [],
+      "remaining": [
+        1,
+        2,
+        3,
+        5,
+        7
+      ],
+      "withdrawnDom": [],
+      "withdrawnBadgeVisible": null,
+      "candDom": [
+        1,
+        2,
+        3,
+        5,
+        7
+      ]
+    },
     "elected": {
       "orderTitle": "你是警长：今天从警左还是警右开始发言？",
       "orderDesc": "警左：从你的下一位玩家（座位号 +1）开始依次发言；警右：从你的上一位玩家（座位号 −1）开始倒序发言；你最后发言。 也可以点 🎤 说「警左」或「警右」",
-      "orderHint": "你是 8号 警长：由你决定今天的发言顺序，你最后发言。",
+      "orderHint": "你是 2号 警长：由你决定今天的发言顺序，你最后发言。",
       "leftBtn": "警左（下一位开始）",
       "rightBtn": "警右（上一位开始）",
-      "stateSheriffSeat": 8,
+      "stateSheriffSeat": 2,
       "stateSheriffStatus": "elected",
       "sheriffSeatDoms": [
-        8
+        2
       ],
       "logHasElected": true,
-      "hudText": "第 1 轮 · 👮8号警长"
+      "hudText": "第 1 轮 · 👮2号警长",
+      "candDomAfterElected": 0,
+      "withdrawnDomAfterElected": 0
     },
     "daySpeech": {
-      "needPrompt": "轮到你（8号）发言",
+      "needPrompt": "轮到你（2号）发言",
       "talkOrder": [
+        1,
+        9,
+        8,
         7,
         6,
         5,
         4,
         3,
-        2,
-        1,
-        9,
-        8
+        2
       ],
       "expectedOrder": [
+        1,
+        9,
+        8,
         7,
         6,
         5,
         4,
         3,
-        2,
-        1,
-        9,
-        8
+        2
       ],
-      "sheriffSeat": 8,
+      "sheriffSeat": 2,
       "aliveSeats": [
         1,
         2,
@@ -81,23 +128,23 @@
         8,
         9
       ],
-      "hudText": "第 1 轮 · 👮8号警长",
+      "hudText": "第 1 轮 · 👮2号警长",
       "title": "",
       "sheriffOrderLog": [
-        "[第1轮] 8号 林知夏 当选警长（警长投票 4 票当选）！警长放逐投票计 1.5 票，并决定每天的发言顺序。",
-        "[第1轮] 警长 8号 林知夏 决定：今天从警右（7号）开始发言，警长最后发言。"
+        "[第1轮] 2号 林知夏 当选警长（警长投票 4 票当选）！警长放逐投票计 1.5 票，并决定每天的发言顺序。",
+        "[第1轮] 警长 2号 林知夏 决定：今天从警右（1号）开始发言，警长最后发言。"
       ]
     },
     "afterSpeak": {
       "nextNeed": "vote",
       "voteCandidates": [
         1,
-        2,
         3,
         4,
         5,
         6,
         7,
+        8,
         9
       ],
       "title": "请投票放逐一名玩家（可弃票）"

@@ -6,11 +6,11 @@ AI 玩家各有独立人设、说话风格与 TTS 音色，发言时由 **RealFa
 
 - 多版型（大厅「选择版型」）：**9 人局 · 预女猎**（默认）/ **10 人局 · 预女猎** / **12 人局 · 预女猎守** / **12 人局 · 预女猎白** / **12 人局 · 狼王守卫**，外加 5 个**带警长**版型（大厅里带「·警长」后缀，如 **9 人局 · 预女猎 · 警长**）；支持守卫、白痴、狼王、狼人自刀与**狼人自爆**（白天发言阶段亮身份出局，当天剩余发言与投票终止，直接进入黑夜；人类狼人可点右上角「💥 自爆」随时打断）；原 5 个无警长版型行为完全不变
 - **人类狼人先指刀**：你当狼时夜里先由你「指刀」想袭击谁，AI 狼队友再针对你的指刀逐一密聊表态（同意补理由 / 提出不同目标）；队友一致同意直接按指刀结算，有分歧回到最终确认卡（默认预选你的指刀目标，也可改选队友建议）由你拍板；只剩你一只狼时保持一步选择
-- **带警长（上警）版型**：`9p_yunvlie_jz` / `10p_yunvlie_jz` / `12p_yunvlieshou_jz` / `12p_yunvliebai_jz` / `12p_langwang_shouwei_jz`（均 `sheriff: True`）。第 1 天天亮后**先竞选警长、再公布昨夜死讯**（首夜死者仍可参选 / 发言 / 退水 / 投票）：所有玩家选「上警 / 不上警」→ 警上玩家按座位顺序做**警上发言**（真预言家报查验与警徽流，狼人可悍跳）→ 警上可**退水** → **警下投票**（可弃票；最高票并列 → 并列者 PK 发言、未参与 PK 的存活玩家重投；再平票或无人上警 / 全员上警 / 全员退水 → 警徽流失）→ 1 人上警自动当选。**警长**：放逐投票计 **1.5 票**（平票 PK 投票同样 1.5 票）；每天发言前选「**警左 / 警右**」——从警长相邻座位环绕、**警长最后发言**；出局时可把**警徽移交**给一名存活玩家或**撕毁警徽**（警长自爆视同撕毁）。警上发言 / 警长 PK 发言阶段狼人可自爆：**警长竞选立即终止、警徽流失**，公布死讯与遗言后跳过当天白天直接进夜。人类玩家各环节（上警、警上发言、退水、投警长、选发言顺序、移交 / 撕徽）都有专门卡片，V1 与 V2 均支持，V2 还可用语音指令「上警 / 不上警 / 退水 / 坚持 / 警左 / 警右 / 移交给 3 号 / 撕毁」；AI 会按身份启发式上警、退水、投警长、选顺序与移交（警上竞选发言、投警长、移交走 LLM 并在失败时降级启发式）
+- **带警长（上警）版型**：`9p_yunvlie_jz` / `10p_yunvlie_jz` / `12p_yunvlieshou_jz` / `12p_yunvliebai_jz` / `12p_langwang_shouwei_jz`（均 `sheriff: True`）。第 1 天天亮后**先竞选警长、再公布昨夜死讯**（首夜死者仍可参选 / 发言 / 退水 / 投票）：所有玩家选「上警 / 不上警」→ 警上玩家按座位顺序做**警上发言**（真预言家报查验与警徽流，狼人可悍跳）→ 警上可**退水** → **警下投票**（可弃票；最高票并列 → 并列者 PK 发言、未参与 PK 的存活玩家重投；再平票或无人上警 / 全员上警 / 全员退水 → 警徽流失）→ 1 人上警自动当选。**警长**：放逐投票计 **1.5 票**（平票 PK 投票同样 1.5 票）；每天发言前选「**警左 / 警右**」——从警长相邻座位环绕、**警长最后发言**；出局时可把**警徽移交**给一名存活玩家或**撕毁警徽**（警长自爆视同撕毁）。警上发言 / 警长 PK 发言阶段狼人可自爆：**警长竞选立即终止、警徽流失**，公布死讯与遗言后跳过当天白天直接进夜。人类玩家各环节（上警、警上发言、退水、投警长、选发言顺序、移交 / 撕徽）都有专门卡片，V1 与 V2 均支持，V2 还可用语音指令「上警 / 不上警 / 退水 / 坚持 / 警左 / 警右 / 移交给 3 号 / 撕毁」；AI 会按身份启发式上警、退水、投警长、选顺序与移交（警上竞选发言、投警长、移交走 LLM 并在失败时降级启发式）。**上警 UI 区分**：警长竞选期间（status=pending），v1/v2 牌桌上**上警玩家**座位头像蓝色描边 + 蓝色「上警」徽标（V2 人脸视图左侧头像列同步「上」角标），已**退水**玩家灰显 + 灰色「退水」徽标；当选警长后自动清除上警 / 退水标记，只保留金色「👮 警长」
 - **语音输入 + 狼人杀术语校准**：发言 / 语音指令支持语音输入（本地 Qwen3-ASR 识别）；识别文本返回前经「术语词典快路径 + LLM 语境纠错（本地 Qwen4 ~0.1 s → DeepSeek 关思考兜底，总超时 4 s）」校准同音误识别——「饮水」→「银水」、「冤家 / 姻缘家 / 争议元家」→「预言家」、「艳人 / 彦人」→「验人」、「前知未」→「前置位」、「规票」→「归票」、「宝七号」→「保七号」、「演二号」→「验二号」、「读（dú）」→「毒」等；只放行读音相近的改动（改写语义 / 删人名 / 改座位号一律退回原文），确认框与 toast 提示「已按狼人杀术语校准：饮水→银水…」，不满意可点「重说」或改字后再发送
 - 可选形象：**12 位角色**（6 女 6 男，不同年龄职业），选定后其余 N-1 位由系统均衡抽取为 AI 玩家
 - **赛后复盘**：结算页「本局复盘」标签 / 顶栏「📜 复盘」按钮，公开每晚刀口（含自刀）、守卫守护、女巫用药、预言家查验、投票明细、自爆、翻牌与开枪；带警长版型还公开上警名单、退水、警长投票明细与 PK、当选 / 警徽流失原因（含警上自爆吞警徽）及警徽移交 / 撕毁记录
-- **轻量数字人（默认，浏览器内直接渲染）**：接入 RealFaceXG 轻量版（`studio-v2/ui/game-lite.js`，WebGL2 渲染 + 烘焙姿态帧，340 KB / gzip≈156 KB），由浏览器自己画口型、眨眼和表情，**不再为每个用户启动 RealFaceXG / LivePortrait 面部 worker**，服务端只送 24 kHz PCM 音频；12 位角色素材在 `assets/lite-faces/<id>.json`（打开谁才加载谁，约 160–220 KB/人）。手势：点眼睛闭眼/睁开、点脸微笑、双击回正（无拖拽转头）。**旧版页面（v1，`/`）与 V2（`/v2/`）都已接入并默认 lite**：v1 动态加载 `/rf/game-lite.js`（不再静态 import `frames.js`，lite 下连 `frames.js` 都不请求），画框提示「点眼睛闭眼 · 点脸微笑 · 双击回正」，服务条显示「轻量数字人 · 浏览器渲染」，同样支持点眼/点脸/双击回正。`?face=standard`（单页，v1/v2 均可）或 `WEREWOLF_FACE_MODE=standard`（整服）可回退原帧流；存档与 `--no-face` 互不影响
+- **轻量数字人（默认，浏览器内直接渲染）**：接入 RealFaceXG 轻量版（`studio-v2/ui/game-lite.js`，WebGL2 渲染 + 烘焙姿态帧，340 KB / gzip≈156 KB），由浏览器自己画口型、眨眼和表情，**不再为每个用户启动 RealFaceXG / LivePortrait 面部 worker**，服务端只送 24 kHz PCM 音频；12 位角色素材在 `assets/lite-faces/<id>.json`（打开谁才加载谁，约 160–220 KB/人）。手势：点眼睛闭眼/睁开、点脸微笑、双击回正（无拖拽转头）。**旧版页面（v1，`/`）与 V2（`/v2/`）都已接入并默认 lite**：v1 动态加载 `/rf/game-lite.js`（不再静态 import `frames.js`，lite 下连 `frames.js` 都不请求），画框提示「点眼睛闭眼 · 点脸微笑 · 双击回正」，服务条显示「轻量数字人 · 浏览器渲染」，同样支持点眼/点脸/双击回正。**V2 大厅新增「数字人引擎」选择**：可切「标准版 · RealFaceXG 服务端实时口型」（支持拖拽转头，选择记忆在 `localStorage`，入座/重载生效；同一画布不能热切 WebGL2/2D，回大厅即可换），即使后端以 `--face-mode lite` 启动也会按需拉起服务端共享的 face worker（`POST /api/face/standard`，约 2–5 秒就绪，不改服务端默认 lite、不影响其他用户；高并发仍走默认 lite，标准版是每服务一个共享 worker，供体验/对照用）。`?face=standard`（单页初始 override，v1/v2 均可）、V2 大厅选标准版或 `WEREWOLF_FACE_MODE=standard`（整服）可回退原帧流；存档与 `--no-face` 互不影响（`--no-face` 时 V2 两张引擎卡禁用）
 - TTS 稳定性：文本清洗（去 emoji / 列表符号 / 箭头）、后台单飞预取队列（同一句只合成一次）、TTS 服务端非流式生成 + 时长/token 上限校验 + 重试/拆分、启动顺序预热开局旁白
 - 规则引擎与 AI、TTS、数字人全部本机运行，无外部网络依赖
 
@@ -51,7 +51,7 @@ cd /Users/fxg/Documents/Newproj/2026/AIWerewolf
 选一位角色 → 点击「以 XX 入座开局」→ 按底部操作栏完成夜晚行动 / 发言 / 投票，直到结算。
 
 首次进入时右上角三项服务会依次变绿（AI 决策 / 语音合成 / 轻量数字人 · 浏览器渲染）。
-轻量数字人不需要服务端加载：`/api/health` 的 `face` 直接是 `{ready:true, mode:'lite', alive:false, port:null}`，v1（`/`）与 V2（`/v2/`）页面都只请求 `/rf/game-lite.js` 和当前角色的 `assets/lite-faces/<id>.json`。standard 模式下 RealFaceXG worker 冷启动约 2–8 秒，未就绪时前端用静态人像 + 字幕继续对局，就绪后自动接管。
+轻量数字人不需要服务端加载：`/api/health` 的 `face` 直接是 `{ready:true, mode:'lite', alive:false, port:null, standard_available:true, standard_ready:false}`，v1（`/`）与 V2（`/v2/`）页面都只请求 `/rf/game-lite.js` 和当前角色的 `assets/lite-faces/<id>.json`。V2 大厅选「标准版」时前端调 `POST /api/face/standard` 按需拉起共享 face worker，并每 600 ms 带 `?fresh=1` 轮询 `/api/health` 直到 `standard_ready:true`（此时 `mode` 仍为 `lite`、`alive:true`、`port`/`load_s` 有值）；standard 模式下 RealFaceXG worker 冷启动约 2–8 秒，未就绪时前端用静态人像 + 字幕继续对局，就绪后自动接管。若后端本来就是 `--face-mode standard`，启动时即拉起 worker，V2 默认选中标准版。
 
 ### 常用启动参数
 
@@ -79,7 +79,7 @@ python server.py --unix-socket ../WebXRJubensha/_run/werewolf.sock --prewarm
 | `WEREWOLF_HOST` / `WEREWOLF_PORT` | `127.0.0.1` / `8090` | TCP 监听地址（独立运行模式） |
 | `WEREWOLF_SOCKET` | 空 | 设为路径等价 `--unix-socket`，只监听 Unix socket（公用服务反代模式） |
 | `WEREWOLF_AI` | `llm` | 设为 `stub` 等价 `--stub`（不调用 LLM，用启发式） |
-| `WEREWOLF_FACE_MODE` | `lite` | `lite` 浏览器内渲染轻量数字人（默认，不启动面部 worker）/ `standard` 原 RealFaceXG 帧流 worker / `off` 静态人像；命令行 `--face-mode` 等价 |
+| `WEREWOLF_FACE_MODE` | `lite` | `lite` 浏览器内渲染轻量数字人（默认，不预启动面部 worker；V2 用户在大厅选标准版时可经 `POST /api/face/standard` 按需拉起共享 worker）/ `standard` 启动即拉起原 RealFaceXG 帧流 worker / `off` 静态人像（V2 禁用引擎选择）；命令行 `--face-mode` 等价 |
 | `WEREWOLF_FACE` | `1` | 设为 `0` 等价 `--no-face`（`face-mode off`），仍优先于默认 lite |
 | `WEREWOLF_TTS` | `1` | 设为 `0` 等价 `--no-tts` |
 | `WEREWOLF_TTS_URL` | `http://127.0.0.1:8791` | TTS 服务地址 |
@@ -164,6 +164,7 @@ AIWerewolf/
 │   ├── e2e_ui.mjs            # Playwright + 系统 Chrome 浏览器 E2E
 │   ├── e2e_v1_lite_stub.mjs  # V1 轻量数字人 E2E（desktop/mobile：假 TTS + lite 服务，出画/口型/手势/资源检查）
 │   ├── e2e_v2_lite_stub.mjs  # V2 轻量数字人 E2E（desktop/mobile：自起假 TTS + --face-mode lite）
+│   ├── e2e_v2_face_switch.mjs # V2 大厅引擎切换 E2E（lite→按需拉起标准版 worker→标准对局→重载记忆→切回 lite）
 │   ├── e2e_wolf_stub.mjs     # 人类狼人指刀与最终确认 UI E2E（v1/v2）
 │   └── e2e_sheriff_stub.mjs  # 带警长版型 UI E2E（v1/v2：上警→警上发言→退水→当选→警右顺序→白天发言）
 ├── data/sessions/            # 对局存档
@@ -175,7 +176,8 @@ AIWerewolf/
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /api/meta` | 12 位角色公开资料、当前板子信息、规则全文 |
-| `GET /api/health` | 服务状态：`llm` / `tts` / `face`（`mode: lite/standard/off`；lite 为 `{ready:true, alive:false, port:null}`）/ `asr`（ready、port、load_s…）与 `asr_calibrate`（校准开关、引擎链、命中统计） |
+| `GET /api/health` | 服务状态：`llm` / `tts` / `face`（`mode: lite/standard/off`、`alive`、`port`、`load_s`、`standard_available`、`standard_ready`；lite 默认 `{ready:true, alive:false, port:null, standard_available:true, standard_ready:false}`，按需拉起 worker 后 `mode` 仍 `lite` 但 `alive:true, standard_ready:true`）/ `asr`（ready、port、load_s…）与 `asr_calibrate`（校准开关、引擎链、命中统计）；`?fresh=1` 跳过 2 秒健康缓存（V2 等待 worker 就绪用） |
+| `POST /api/face/standard` | V2 按需拉起标准版 face worker（幂等，不改变服务端默认 `mode`）：成功返回 `{face: status()}`；`--no-face`/off 返回 409；worker 启动失败 503 |
 | `POST /api/game/new` | `{avatar}` → `{sid, events, need, state}`，并把对局推进到第一个人工操作点 |
 | `GET /api/game/{sid}/state` | 当前 `{sid, events:[], need, state}`，用于刷新恢复 |
 | `POST /api/game/{sid}/advance` | 当前无需人工操作时继续推进（如异步 AI/无 need 状态） |
@@ -185,7 +187,7 @@ AIWerewolf/
 | `POST /api/game/{sid}/audio` | `{event: <id>}` → `audio/L16; rate=24000; channels=1` 流式 PCM |
 | `POST /api/asr` | 语音识别 + 狼人杀术语校准：body 为 16 kHz 单声道 PCM16（或 WAV），可选 `?sid=` 带对局上下文（板子 / 阶段 / 存活座位）；返回 `{text（校准后，前端直接用）, raw, changed, source: llm/dict/none, engine, fixes: [{from,to}], elapsed_ms, duration}`；词典快路径「饮水→银水 / 冤家→预言家…」+ LLM 语境纠错（`llm.engine` 为 qwen / deepseek），超时或校验不过退回词典结果，不影响识别返回 |
 | `GET /rf/game-lite.js` | 轻量数字人浏览器 bundle（来自 `RealFaceXG/studio-v2/ui/game-lite.js`，no-cache） |
-| `GET /preview` / `WS /chat-frames` | 仅 standard 模式：代理到 RealFaceXG face worker；lite 下返回 503 |
+| `GET /preview` / `WS /chat-frames` | 代理到 RealFaceXG face worker：standard 模式或 V2 用户经 `POST /api/face/standard` 拉起共享 worker 后可用；未拉起/off 返回 503 |
 
 `need` 类型：`wolf_kill`（`{target}`；`step` 区分阶段——`nominate`=人类狼人先指刀，`final`=最终确认，此时 `nominee` 为人类指刀目标、`suggestions` 为 AI 队友建议，前端据此预选）、`witch`（`{save, poison}`）、`seer_check`（`{target}`）、`speak`（`{text}`，10–200 字；带警长版型另有 `kind: "sheriff"` 警上发言 / `"sheriff_pk"` 警长 PK 发言）、`vote`（`{target:int|null}`）、`hunter_shoot`（`{target:int|null, words}`）、`guard`（`{target:int|null}`）、`sheriff_signup`（`{run: bool}` 是否上警）、`sheriff_withdraw`（`{withdraw: bool}` 是否退水）、`sheriff_vote`（`{target:int|null}`，`pk`/`allow_abstain` 区分轮次）、`sheriff_order`（`{dir: "left"|"right"}` 警左 / 警右）、`sheriff_transfer`（`{target:int|null}`，`null` = 撕毁警徽）。
 
@@ -199,6 +201,7 @@ AIWerewolf/
 # 0) 轻量数字人 E2E（自起假 TTS + lite 服务；desktop+mobile 两档，各 ~15–40 s）
 NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_v1_lite_stub.mjs   # V1 旧版页面 /
 NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_v2_lite_stub.mjs   # V2 页面 /v2/
+NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_v2_face_switch.mjs # V2 大厅切换轻量版/标准版（含按需 worker）
 
 # 1) 规则 / 隔离 / 流程 / API 集成（全量 15 个模块 209 例，秒级；含 test_sheriff）
 cd tests && /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python -W ignore -m unittest test_rules test_isolation test_game_flow test_boards_review test_api test_rules_edge test_vip test_busy test_slice test_audio_queue test_llm_fallback test_explode test_asr_fix test_wolf_nominate test_sheriff

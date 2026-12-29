@@ -196,6 +196,11 @@ for (const name of PROFILES) {
     const services = await page.locator('#lobby-services').innerText();
     rec.checks.lobbyServices = services.replace(/\s+/g, ' ').trim();
     rec.checks.lobbyLite = /轻量数字人/.test(services) && /浏览器渲染/.test(services);
+    rec.checks.faceCards = await page.locator('.face-card').evaluateAll((els) => els.map((el) => el.innerText.replace(/\s+/g, ' ').trim()));
+    rec.checks.lobbyDefaultLite = (await page.locator('.face-card[data-face-engine="lite"].selected').count()) === 1 &&
+      (await page.locator('.face-card[data-face-engine="standard"].selected').count()) === 0 &&
+      /浏览器渲染/.test(await page.locator('#face-engine-hint').innerText()) &&
+      (await page.evaluate(() => { try { return localStorage.getItem('werewolf.v2.faceEngine') || ''; } catch (e) { return ''; } })) === '';
     if (await page.locator('.char-btn[data-id="linzhixia"]').count()) { await page.click('.char-btn[data-id="linzhixia"]'); await sleep(150); }
     await page.click('#btn-start');
 
@@ -280,13 +285,14 @@ for (const name of PROFILES) {
     rec.checks.gameLiteLoaded = rec.requests.filter((p) => p === '/rf/game-lite.js').length;
     rec.checks.liteFaceRequests = rec.requests.filter((p) => p.startsWith('/assets/lite-faces/'));
     rec.checks.noServerFrames = !rec.requests.some((p) => p.endsWith('/preview') || p.includes('chat-frames')) && !rec.ws.some((u) => u.includes('chat-frames'));
+    rec.checks.noFramesJs = !rec.requests.includes('/v2/frames.js');
     rec.checks.liteWorkerNotStarted = health.face.mode === 'lite' && health.face.alive === false && health.face.ready === true;
 
     const stepsOk = rec.steps.every((x) => x.ok !== false);
     rec.checks.stepsOk = stepsOk;
-    rec.ok = rec.checks.lobbyLite && rec.checks.webgl2 && rec.checks.liteClass && rec.checks.hintNoDrag &&
+    rec.ok = rec.checks.lobbyLite && rec.checks.lobbyDefaultLite && rec.checks.webgl2 && rec.checks.liteClass && rec.checks.hintNoDrag &&
       rec.checks.mouthPeak > 2.5 && rec.checks.mouthMoved >= 2 && rec.checks.gameLiteLoaded === 1 &&
-      rec.checks.liteFaceRequests.length >= 1 && rec.checks.noServerFrames && stepsOk &&
+      rec.checks.liteFaceRequests.length >= 1 && rec.checks.noServerFrames && rec.checks.noFramesJs && stepsOk &&
       rec.warnings.length === 0 && rec.errors.length === 0;
     rec.person = person;
     rec.mouthRegion = mouth; rec.leftEyeRegion = leftEye;

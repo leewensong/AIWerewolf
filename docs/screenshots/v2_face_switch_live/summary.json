@@ -1,0 +1,141 @@
+{
+  "v2": "http://127.0.0.1:8082/webharness_jubensha/werewolf/v2/",
+  "checks": {
+    "healthBefore": {
+      "enabled": true,
+      "ready": true,
+      "alive": false,
+      "mode": "lite",
+      "port": null,
+      "load_s": null,
+      "error": null,
+      "standard_available": true,
+      "standard_ready": false
+    },
+    "lobbyLite": {
+      "ui": {
+        "counts": 2,
+        "liteSelected": true,
+        "standardSelected": false,
+        "hint": "浏览器渲染 · 不占服务端算力",
+        "services": "Qwen4 本地 在线 DeepSeek 1214 在线 语音合成 在线 语音识别 就绪 轻量数字人 浏览器渲染",
+        "stored": ""
+      },
+      "ok": true
+    },
+    "standardLoadMs": 3823,
+    "healthAfterStandard": {
+      "enabled": true,
+      "ready": true,
+      "alive": true,
+      "mode": "lite",
+      "port": 51088,
+      "load_s": 1.68,
+      "error": null,
+      "standard_available": true,
+      "standard_ready": true
+    },
+    "onDemandWorkerOk": true,
+    "lobbyStandard": {
+      "ui": {
+        "counts": 2,
+        "liteSelected": false,
+        "standardSelected": true,
+        "hint": "RealFaceXG 已就绪 · 1.7s",
+        "services": "Qwen4 本地 在线 DeepSeek 1214 在线 语音合成 在线 语音识别 就绪 RealFaceXG 就绪",
+        "stored": "standard"
+      },
+      "ok": true
+    },
+    "standardSpeech": {
+      "person": "akai",
+      "mode": "standard",
+      "lite": false,
+      "ready": true,
+      "vfClass": "turnable",
+      "hint": "拖动转头 · 点眼睛闭眼 · 点脸微笑 · 双击回正",
+      "ctx2d": true,
+      "act": "defend"
+    },
+    "standardMouthPeak": 8.02,
+    "dragHit": {
+      "x": 702,
+      "y": 333,
+      "topEl": "div#face-bg",
+      "canvasEl": true,
+      "before": "0,0"
+    },
+    "standardDrag": {
+      "mid": "18,0",
+      "after": "18,0",
+      "vfClass": "turnable"
+    },
+    "standardRequests": [
+      "/v2/frames.js",
+      "/v2/preview"
+    ],
+    "standardWs": [
+      "/v2/chat-frames"
+    ],
+    "standardOk": true,
+    "persistStandard": {
+      "ui": {
+        "counts": 2,
+        "liteSelected": false,
+        "standardSelected": true,
+        "hint": "RealFaceXG 已就绪 · 1.7s",
+        "services": "Qwen4 本地 在线 DeepSeek 1214 在线 语音合成 在线 语音识别 就绪 RealFaceXG 就绪",
+        "stored": "standard"
+      },
+      "ok": true
+    },
+    "switchLiteUi": {
+      "ui": {
+        "counts": 2,
+        "liteSelected": true,
+        "standardSelected": false,
+        "hint": "浏览器渲染 · 不占服务端算力",
+        "services": "Qwen4 本地 在线 DeepSeek 1214 在线 语音合成 在线 语音识别 就绪 轻量数字人 浏览器渲染",
+        "stored": "lite"
+      },
+      "ok": true
+    },
+    "liteSpeech": {
+      "person": "linzhixia",
+      "mode": "lite",
+      "lite": true,
+      "ready": true,
+      "vfClass": "lite-face",
+      "hint": "点眼睛闭眼 · 点脸微笑 · 双击回正",
+      "webgl2": true,
+      "ctx2d": false,
+      "requests": [
+        "/rf/game-lite.js",
+        "/assets/lite-faces/linzhixia.json"
+      ],
+      "ws": []
+    },
+    "liteOk": true
+  },
+  "steps": [],
+  "errors": [],
+  "warnings": [],
+  "requests": [
+    "/v2/frames.js",
+    "/v2/preview",
+    "/v2/preview",
+    "/rf/game-lite.js",
+    "/assets/lite-faces/linzhixia.json"
+  ],
+  "ws": [
+    "/v2/chat-frames"
+  ],
+  "sids": [
+    "fa09c86dfd317cb7",
+    "6749c2e37b552d25"
+  ],
+  "ok": true,
+  "favicon404": true,
+  "benignNote": "唯一 console error 为 8082 网关根路径 /favicon.ico 404（见 _run/webharness.log），非页面/狼人杀资源；所有功能断言通过。",
+  "okAt": "2026-12-29"
+}

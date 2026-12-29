@@ -217,6 +217,33 @@ try {
     priorSheriffLogLines: (await page.locator('#log .log-line').allInnerTexts())
       .map(norm).filter((t) => t.includes('警上发言')),
   };
+  // 上警玩家 UI 区分：候选座位 .seat.is-candidate + 「上警」徽标；v2 左侧头像列 .cast-item.is-candidate
+  const candSet = [...(sp.state.sheriff.candidates || [])].sort((a, b) => a - b);
+  let badgeVisible = false;
+  let badgeText = '';
+  if (IS_V2) {
+    // v2 警上发言切到人脸视图，桌面座位被遮住：看左侧头像列 .cast-item 的「上」角标伪元素
+    const ps = await page.locator('.cast-item.is-candidate').first().evaluate((el) => {
+      const cs = getComputedStyle(el, '::after');
+      return { content: cs.content || '', display: cs.display };
+    }).catch(() => null);
+    badgeText = ps ? ps.content.replace(/["']/g, '').trim() : '';
+    badgeVisible = !!(ps && badgeText.includes('上') && ps.display !== 'none');
+  } else {
+    badgeVisible = await page.locator('.seat.is-candidate .seat-candidate').first().isVisible().catch(() => false);
+    badgeText = norm(await page.locator('.seat.is-candidate .seat-candidate').first().innerText().catch(() => ''));
+  }
+  checks.candidateMark = {
+    stage: sp.state.stage,
+    sheriffStatus: sp.state.sheriff.status,
+    stateCands: candSet,
+    seatDom: (await page.locator('.seat.is-candidate').evaluateAll((els) => els.map((e) => Number(e.dataset.seat)))).sort((a, b) => a - b),
+    castDom: IS_V2
+      ? (await page.locator('.cast-item.is-candidate').evaluateAll((els) => els.map((e) => Number(e.dataset.seat)))).sort((a, b) => a - b)
+      : null,
+    badgeVisible,
+    badgeText,
+  };
   if (IS_V2) {
     if (!(await page.locator('#face-compose').isVisible())) { await page.click('#btn-kb'); await sleep(200); }
   }
@@ -239,6 +266,17 @@ try {
     withdrawBtn: norm(await page.locator('[data-act="sheriff-withdraw"]').first().innerText()),
     stayBtn: norm(await page.locator('[data-act="sheriff-stay"]').first().innerText()),
   };
+  // 退水玩家 UI 区分：已退水座位 .seat.is-withdrawn + 「退水」徽标（灰显），与 state.sheriff.withdrawn 一致
+  const wdSt = (await getState()).state;
+  checks.withdrawMark = {
+    stage: wdSt.stage,
+    withdrawn: [...(wdSt.sheriff.withdrawn || [])].sort((a, b) => a - b),
+    remaining: [...(wdSt.sheriff.remaining || [])].sort((a, b) => a - b),
+    withdrawnDom: (await page.locator('.seat.is-withdrawn').evaluateAll((els) => els.map((e) => Number(e.dataset.seat)))).sort((a, b) => a - b),
+    withdrawnBadgeVisible: (await page.locator('.seat.is-withdrawn .seat-withdrawn').count()) > 0
+      ? await page.locator('.seat.is-withdrawn .seat-withdrawn').first().isVisible().catch(() => false) : null,
+    candDom: (await page.locator('.seat.is-candidate').evaluateAll((els) => els.map((e) => Number(e.dataset.seat)))).sort((a, b) => a - b),
+  };
   await page.screenshot({ path: `${OUT}/03-sheriff-withdraw.png` });
   await page.locator('[data-act="sheriff-stay"]').first().click();
 
@@ -258,6 +296,8 @@ try {
     sheriffSeatDoms: await page.locator('.seat.is-sheriff').evaluateAll((els) => els.map((e) => Number(e.dataset.seat))),
     logHasElected: (await page.locator('#log .log-line').allInnerTexts()).some((t) => t.includes('当选警长')),
     hudText: norm(await page.locator(IS_V2 ? '#side-round' : '.top-board').first().innerText()),
+    candDomAfterElected: await page.locator('.seat.is-candidate').count(),
+    withdrawnDomAfterElected: await page.locator('.seat.is-withdrawn').count(),
   };
   await page.screenshot({ path: `${OUT}/04-sheriff-order.png` });
   await page.locator('[data-act="sheriff-right"]').first().click();
@@ -325,6 +365,29 @@ try {
   if (c.signup.yesBtn !== '上警竞选') fail.push('signup yes btn');
   if (!c.signup.noBtn.includes('不上警')) fail.push('signup no btn');
   if (c.signup.sheriffSeatsBefore !== 0) fail.push('signup: 尚未竞选却已有警长标记');
+
+  // 上警/退水 UI 区分
+  if (!c.candidateMark || !c.candidateMark.stateCands.length) fail.push('candidateMark: state 无上警候选');
+  if (c.candidateMark) {
+    if (JSON.stringify(c.candidateMark.seatDom) !== JSON.stringify(c.candidateMark.stateCands)) fail.push('candidateMark: 座位 .is-candidate 与 state 候选不一致');
+    if (!c.candidateMark.seatDom.includes(hs)) fail.push('candidateMark: 人类上警座位未标记');
+    if (!c.candidateMark.badgeVisible) fail.push('candidateMark: 上警徽标不可见');
+    if (!c.candidateMark.badgeText.includes(IS_V2 ? '上' : '上警')) fail.push('candidateMark: 徽标文案不对');
+    if (IS_V2) {
+      const wantCast = c.candidateMark.stateCands.filter((x) => !(c.withdrawMark?.withdrawn || []).includes(x));
+      const castOk = JSON.stringify(c.candidateMark.castDom) === JSON.stringify(c.candidateMark.stateCands)
+        || JSON.stringify(c.candidateMark.castDom) === JSON.stringify(wantCast);
+      if (!castOk) fail.push('candidateMark: v2 cast 列 .is-candidate 不一致');
+    }
+  }
+  if (c.withdrawMark) {
+    if (JSON.stringify(c.withdrawMark.withdrawnDom) !== JSON.stringify(c.withdrawMark.withdrawn)) fail.push('withdrawMark: 座位 .is-withdrawn 与 state 退水不一致');
+    if (c.withdrawMark.withdrawn.length && c.withdrawMark.withdrawnBadgeVisible !== true) fail.push('withdrawMark: 「退水」徽标不可见');
+    if (JSON.stringify(c.withdrawMark.candDom) !== JSON.stringify(c.withdrawMark.remaining)) fail.push('withdrawMark: 未退水候选应保留上警标记且与 remaining 一致');
+    if (c.withdrawMark.withdrawn.includes(hs)) fail.push('withdrawMark: 人类坚持竞选不应退水');
+  }
+  if (c.elected.candDomAfterElected !== 0) fail.push('elected: 当选后应清除上警标记');
+  if (c.elected.withdrawnDomAfterElected !== 0) fail.push('elected: 当选后应清除退水标记');
 
   if (!(c.speech.needPrompt || '').includes('警上发言')) fail.push('speech need prompt');
   if (!IS_V2) {

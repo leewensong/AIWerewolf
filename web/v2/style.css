@@ -192,6 +192,22 @@ p, h1, h2, h3 { margin: 0; }
 .llm-card.selected { background: var(--accent); border-color: transparent; font-weight: 700; }
 .llm-def { font-size: 10px; padding: 1px 5px; border-radius: 5px; background: rgba(0, 0, 0, 0.25); }
 .llm-sub, .llm-model { display: none; }
+/* 大厅 · 数字人引擎选择（轻量版 / 标准版 RealFaceXG，切换后下次入座生效） */
+.face-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.face-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  padding: 6px 9px; border-radius: 10px; text-align: left; min-width: 0;
+  background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.12);
+  transition: background 0.15s, border-color 0.15s;
+}
+.face-card:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.face-card.selected { border-color: var(--accent); background: rgba(230, 75, 53, 0.24); box-shadow: inset 0 0 0 1px var(--accent); }
+.face-card:disabled { opacity: 0.45; }
+.fc-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.fc-name { font-size: 12.5px; font-weight: 700; line-height: 1.35; white-space: nowrap; }
+.fc-tag { font-size: 10px; padding: 1px 5px; border-radius: 5px; background: rgba(0, 0, 0, 0.25); }
+.fc-sub { font-size: 10.5px; line-height: 1.35; color: rgba(255, 255, 255, 0.6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.face-card.selected .fc-sub { color: rgba(255, 255, 255, 0.82); }
 .think-row { align-items: center; margin-top: 6px; }
 .think-label { font-size: 11px; color: rgba(255, 255, 255, 0.58); margin-right: 2px; align-self: center; }
 .think-pill {
@@ -310,6 +326,47 @@ p, h1, h2, h3 { margin: 0; }
 }
 .seat.is-sheriff .seat-sheriff { display: block; }
 .seat.is-sheriff .seat-ava { box-shadow: 0 0 0 3px #e8b96a, 0 0 18px rgba(232, 185, 106, 0.55); }
+/* 警长竞选：上警 / 已退水 座位 & 左侧头像列区分（竞选期间由 syncSeatsFromState/syncCast 切换） */
+.seat-candidate, .seat-withdrawn {
+  display: none; position: absolute; right: -16px; bottom: -4px;
+  white-space: nowrap; padding: 1px 5px; border-radius: 8px;
+  font-size: 9.5px; font-weight: 800; line-height: 1.5;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+.seat-candidate {
+  background: linear-gradient(150deg, #a8e4ff, #3f9fe8); color: #06263f;
+  box-shadow: 0 2px 10px rgba(63, 159, 232, 0.7);
+}
+.seat-withdrawn {
+  background: linear-gradient(150deg, #c9d0dc, #7f8a9c); color: #1a202b;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.seat.is-candidate .seat-candidate { display: block; }
+.seat.is-candidate .seat-ava {
+  box-shadow: 0 0 0 3px #3f9fe8, 0 0 18px rgba(63, 159, 232, 0.65);
+  animation: seat-cand-pulse 1.5s ease-in-out infinite;
+}
+.seat.is-candidate.is-speaking .seat-ava { animation: none; }
+.seat.is-withdrawn .seat-withdrawn { display: block; }
+.seat.is-withdrawn .seat-ava { opacity: 0.55; box-shadow: 0 0 0 2px rgba(150, 160, 175, 0.6); }
+.seat.is-withdrawn .seat-nm { opacity: 0.6; }
+@keyframes seat-cand-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px #3f9fe8, 0 0 12px rgba(63, 159, 232, 0.5); }
+  50% { box-shadow: 0 0 0 3px #6fc0f5, 0 0 22px rgba(63, 159, 232, 0.9); }
+}
+.cast-item.is-candidate { box-shadow: 0 0 0 2px #3f9fe8, 0 0 12px rgba(63, 159, 232, 0.75); }
+.cast-item.is-candidate::after {
+  content: '上'; position: absolute; right: -4px; top: -4px; width: 15px; height: 15px;
+  border-radius: 50%; background: #3f9fe8; color: #fff; font-size: 9px; font-weight: 800;
+  display: grid; place-items: center; box-shadow: 0 0 0 1.5px #fff;
+}
+.cast-item.is-withdrawn img { filter: grayscale(1) brightness(0.8); opacity: 0.55; }
+.cast-item.is-withdrawn { background: rgba(255, 255, 255, 0.35); box-shadow: 0 0 0 1.5px #7f8a9c; }
+.cast-item.is-withdrawn::after {
+  content: '退'; position: absolute; right: -4px; top: -4px; width: 15px; height: 15px;
+  border-radius: 50%; background: #7f8a9c; color: #fff; font-size: 9px; font-weight: 800;
+  display: grid; place-items: center; box-shadow: 0 0 0 1.5px #fff;
+}
 .cast-item.is-sheriff::after {
   content: '👮'; position: absolute; left: -2px; top: -4px; font-size: 11px;
 }

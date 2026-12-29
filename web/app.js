@@ -1285,10 +1285,20 @@ async function handleVote(ev) {
 
 // 警长竞选事件：座次徽标状态由 state 同步（含警长卸任 / 移交 / 撕毁）
 async function handleSheriffRefresh(ev) {
-  if (ev && ev.type === 'sheriff_signup' && state && state.sheriff) {
-    state.sheriff.candidates = ev.candidates || [];
+  if (ev && state && state.sheriff) {
+    if (ev.type === 'sheriff_signup') state.sheriff.candidates = ev.candidates || [];
+    if (ev.type === 'sheriff_withdraw') state.sheriff.withdrawn = ev.withdrawn || [];
   }
   syncSeatsFromState();
+}
+
+// 警长竞选进行中（status=pending）返回上警 / 已退水座位集合；选举结束后不再标记
+function sheriffCandidateSets(sh) {
+  const info = sh || {};
+  const active = !!info.enabled && info.status === 'pending';
+  const cands = new Set(active ? (info.candidates || []) : []);
+  const withdrawn = new Set(active ? (info.withdrawn || []) : []);
+  return { active, cands, withdrawn };
 }
 
 async function handleSheriffElected(ev) {
@@ -1300,13 +1310,16 @@ async function handleSheriffElected(ev) {
   }
   const el = seatEl(ev.seat);
   if (el) el.classList.add('is-sheriff');
+  if (state && state.sheriff) state.sheriff.status = 'elected';
+  syncSeatsFromState();
   setStageMeta(`${ev.seat}号`, ev.name || seatName(ev.seat), '👮 当选警长');
   await waitSkip(500);
 }
 
 async function handleSheriffLost(ev) {
-  if (state && state.sheriff) state.sheriff.seat = null;
+  if (state && state.sheriff) { state.sheriff.seat = null; state.sheriff.status = 'lost'; }
   $$('.seat').forEach((el) => el.classList.remove('is-sheriff'));
+  syncSeatsFromState();
   await waitSkip(300);
 }
 
@@ -1394,6 +1407,8 @@ function buildSeats() {
         <span class="seat-num">${p.seat}</span>
         ${p.human ? '<span class="seat-you">你</span>' : ''}
         <span class="seat-sheriff">👮 警长</span>
+        <span class="seat-candidate">上警</span>
+        <span class="seat-withdrawn">退水</span>
         <span class="seat-dead-tag">出局</span>
       </div>
       <div class="seat-name">${escapeHtml(p.name)}</div>
@@ -1407,6 +1422,7 @@ function buildSeats() {
 
 function syncSeatsFromState() {
   if (!state) return;
+  const shc = sheriffCandidateSets(state.sheriff);
   for (const p of state.seats) {
     const el = seatEl(p.seat);
     if (!el) continue;
@@ -1414,6 +1430,9 @@ function syncSeatsFromState() {
     el.classList.toggle('is-dead', !p.alive);
     el.classList.toggle('is-idiot', !!p.idiot_revealed);
     el.classList.toggle('is-sheriff', !!p.sheriff);
+    const withdrew = shc.active && shc.withdrawn.has(p.seat);
+    el.classList.toggle('is-withdrawn', withdrew);
+    el.classList.toggle('is-candidate', shc.active && shc.cands.has(p.seat) && !withdrew);
     if (p.role) {
       el.classList.add('is-revealed');
       const roleEl = $('.seat-role', el);

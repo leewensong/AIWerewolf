@@ -460,7 +460,27 @@ async def _collect_health(app):
 
 
 async def api_health(request):
+    # ?fresh=1 跳过 2s 缓存：前端等待标准版 worker 冷启动就绪时轮询用
+    if request.query.get("fresh"):
+        cache = request.app.get("_health_cache")
+        if cache:
+            cache["t"] = 0
     return ok(await _collect_health(request.app))
+
+
+async def api_face_standard(request):
+    """按需拉起 RealFaceXG 标准版 face worker（默认 lite 服务无需重启即可切标准版）。
+
+    幂等且非阻塞：首次调用只负责启动子进程（冷启动约 2–8s），前端轮询 /api/health?fresh=1
+    观察 face.standard_ready 变 true；服务端默认模式仍保持 lite，不影响其他用户。
+    """
+    face: FaceWorker = request.app["face"]
+    if not face.enabled:
+        return err("数字人已关闭（--no-face / face-mode=off），无法启用标准版", 409)
+    ok_started = await asyncio.to_thread(face.ensure_worker)
+    if not ok_started:
+        return err(face.error or "标准版 RealFaceXG 启动失败", 503)
+    return ok({"face": face.status()})
 
 
 async def api_status(request):
@@ -1003,6 +1023,7 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app.router.add_get("/api/meta", api_meta)
     app.router.add_get("/api/health", api_health)
     app.router.add_get("/api/status", api_status)
+    app.router.add_post("/api/face/standard", api_face_standard)
     app.router.add_post("/api/presence", api_presence)
     app.router.add_post("/api/presence-leave", api_presence_leave)
     app.router.add_post("/api/game/new", api_new_game)

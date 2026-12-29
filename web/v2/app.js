@@ -9,7 +9,7 @@
 //   · 人物互动（对齐 RealFaceXG）：待机注视/眨眼、拖拽转头、点眼闭眼、点脸微笑、双击回正；
 //     发言内容 → 情绪/表情/手势（看向被指认的人、摇头、点头、低头、惊讶等）
 // ============================================================
-import { portrait } from './frames.js';
+// 标准版 RealFaceXG 的 frames.js 改为按需动态 import（轻量版下不请求 frames.js）
 import { Attention } from './attention.js';
 import { bindFaceGestures, analyzeSpeech } from './faceacting.js';
 import { Presence } from './presence.js';
@@ -33,6 +33,14 @@ let selectedAvatar = null;
 let selectedBoard = null;
 let selectedLlm = null;
 let selectedThinking = null;
+// 数字人引擎选择：'lite'（浏览器内轻量渲染）/ 'standard'（RealFaceXG 服务端实时帧）
+// 用户在大厅点选后持久化到 localStorage；?face= 仅覆盖当前页面；
+// 服务端默认（health.face.mode）作为未选择时的兜底。
+const FACE_ENGINE_KEY = 'werewolf.v2.faceEngine';
+let selectedFaceEngine = null;
+let faceEngineBusy = false;
+let faceEngineError = '';
+let faceEnsurePromise = null;
 let speakDraft = '';
 let soundOn = true;
 // 音量：0–1 应用到播放链路唯一的 masterGain；以 0–100 的整数百分比存到 localStorage，
@@ -166,17 +174,25 @@ const audio = {
 
 const FACE_BASE = { mood: 'calm', strength: 0.72 };
 
-// ---- 轻量数字人（RealFaceXG realface-live/game.js → /rf/game-lite.js）----
-// 浏览器内 WebGL2 渲染口型 / 眨眼 / 表情，不占用服务端 LivePortrait 人脸算力，可水平扩展到海量并发。
-// /api/health 的 face.mode 决定默认模式（lite=浏览器渲染，standard=服务端口型帧，off=关闭）；
-// 地址栏 ?face=lite / ?face=standard 可强制覆盖（标准模式需要服务端 face worker 在线）。
+// ---- 数字人引擎（RealFaceXG）：轻量版（浏览器 WebGL2）/ 标准版（服务端实时帧）----
+// 轻量版：浏览器内渲染口型 / 眨眼 / 表情（../rf/game-lite.js），不占用服务端 LivePortrait 人脸算力；
+// 标准版：frames.js + /v2/preview + /v2/chat-frames，由服务端 face worker 实时驱动（支持拖拽转头）。
+// 大厅可以选择切换；选择标准版时若服务端默认 lite，会按需 POST /api/face/standard 拉起 worker。
 const LITE_MODULE_URL = '../rf/game-lite.js';
+const STANDARD_MODULE_URL = './frames.js';
 let liteModulePromise = null;
+let standardModulePromise = null;
 function loadLiteModule() {
   if (!liteModulePromise) {
     liteModulePromise = import(LITE_MODULE_URL).catch((e) => { liteModulePromise = null; throw e; });
   }
   return liteModulePromise;
+}
+function loadStandardModule() {
+  if (!standardModulePromise) {
+    standardModulePromise = import(STANDARD_MODULE_URL).catch((e) => { standardModulePromise = null; throw e; });
+  }
+  return standardModulePromise;
 }
 function faceModeOverride() {
   try {
@@ -184,6 +200,40 @@ function faceModeOverride() {
     if (q === 'lite' || q === 'standard') return q;
   } catch (e) {}
   return null;
+}
+function storedFaceEngine() {
+  try {
+    const v = localStorage.getItem(FACE_ENGINE_KEY);
+    return v === 'lite' || v === 'standard' ? v : null;
+  } catch (e) { return null; }
+}
+function persistFaceEngine(mode) {
+  try { localStorage.setItem(FACE_ENGINE_KEY, mode); } catch (e) {}
+}
+function faceServerEnabled() {
+  const f = health && health.face;
+  if (!f) return true; // health 尚未返回时不阻断大厅点选，真正开局前会再校验
+  return f.enabled !== false && f.mode !== 'off';
+}
+function faceStandardReady(f = health && health.face) {
+  if (!f) return false;
+  if (typeof f.standard_ready === 'boolean') return !!f.standard_ready;
+  // 兼容旧服务端：没有 standard_ready 字段时，仅 standard 模式下的 ready 才代表 worker 就绪
+  return !!f.ready && f.mode === 'standard';
+}
+function effectiveFaceEngine() {
+  const f = health && health.face;
+  if (f && (f.enabled === false || f.mode === 'off')) return 'off';
+  if (selectedFaceEngine === 'lite' || selectedFaceEngine === 'standard') return selectedFaceEngine;
+  return f && f.mode === 'standard' ? 'standard' : 'lite';
+}
+function computeFaceReady() {
+  const f = health && health.face;
+  if (!f || f.enabled === false || f.mode === 'off') return false;
+  const eng = effectiveFaceEngine();
+  if (eng === 'lite') return true;             // 轻量版不依赖服务端 worker
+  if (eng === 'standard') return faceStandardReady(f);
+  return false;
 }
 
 const face = {
@@ -242,14 +292,20 @@ const face = {
     this.syncPoseUI();
     this.ready = this.buildRenderer();
   },
-  // 创建渲染器：health.face.mode === 'lite' 走浏览器内轻量渲染（../rf/game-lite.js + ../assets/lite-faces/<id>.json），
-  // 否则沿用 frames.js + /v2/preview + /v2/chat-frames 的服务端渲染。
+  // 创建渲染器：按大厅所选引擎（effectiveFaceEngine）创建——
+  // lite：动态 import ../rf/game-lite.js，浏览器内 WebGL2 渲染（不请求 frames.js / 服务端帧）；
+  // standard：动态 import ./frames.js + /v2/preview + /v2/chat-frames 服务端实时帧；
+  // off：服务端 --no-face，不创建渲染器，仅保留静态人像 + 字幕。
   async buildRenderer() {
-    let mode = faceModeOverride();
-    if (!mode && !health) { try { await refreshHealth(); } catch (e) {} }
-    mode = mode || (health && health.face && health.face.mode) || 'standard';
-    this.mode = mode === 'lite' ? 'lite' : 'standard';
-    if (this.mode === 'lite') {
+    if (!health) { try { await refreshHealth(); } catch (e) {} }
+    const mode = effectiveFaceEngine();
+    this.mode = mode;
+    const vf = $('#view-face');
+    if (mode === 'off') {
+      this.renderer = null;
+      if (vf) vf.classList.remove('turnable', 'lite-face');
+      console.info('[face] 数字人已关闭（face-mode=off），仅保留静态人像');
+    } else if (mode === 'lite') {
       try {
         const mod = await loadLiteModule();
         if (!mod || !mod.supportsLite()) throw new Error('当前浏览器不支持 WebGL2');
@@ -262,7 +318,6 @@ const face = {
           faceBase: asset('assets/lite-faces/'),
           report: (msg) => { console.warn('[face:lite]', msg); },
         });
-        const vf = $('#view-face');
         if (vf) { vf.classList.remove('turnable'); vf.classList.add('lite-face'); }
         console.info('[face] 轻量数字人：浏览器内 WebGL2 渲染（不占用服务端人脸算力）');
       } catch (e) {
@@ -270,31 +325,41 @@ const face = {
         this.renderer = null;
       }
     } else {
-      this.renderer = portrait(
-        this.canvas,
-        this.caption,
-        () => ({
-          person: this.person || (state && state.human && state.human.char) || 'linzhixia',
-          mood: this.mood,
-          strength: this.strength,
-          yaw: this.pose.yaw,
-          pitch: this.pose.pitch,
-          gaze: 'auto',
-          vergence: 0,
-        }),
-        (msg) => { console.warn('[face]', msg); },
-        null,
-        () => currentView === 'face' && faceReady,   // 只在发言视图且人脸服务就绪时渲染，不浪费 GPU
-        () => {},
-      );
-      try { this.renderer.setIdleFps(12); } catch (e) {}
-      // 待机注视 / 眨眼 / 说话专注：rAF 循环由 frames.js 的 animate 驱动
-      this.renderer.animate(this.attention, (head) => {
-        if (!head) return;
-        if (head.yaw != null) this.pose.yaw = Math.max(-45, Math.min(45, Math.round(head.yaw)));
-        if (head.pitch != null) this.pose.pitch = Math.max(-15, Math.min(15, Math.round(head.pitch)));
-        this.syncPoseUI();
-      });
+      try {
+        const mod = await loadStandardModule();
+        const portrait = mod && mod.portrait;
+        if (typeof portrait !== 'function') throw new Error('frames.js 未导出 portrait');
+        this.renderer = portrait(
+          this.canvas,
+          this.caption,
+          () => ({
+            person: this.person || (state && state.human && state.human.char) || 'linzhixia',
+            mood: this.mood,
+            strength: this.strength,
+            yaw: this.pose.yaw,
+            pitch: this.pose.pitch,
+            gaze: 'auto',
+            vergence: 0,
+          }),
+          (msg) => { console.warn('[face]', msg); },
+          null,
+          () => currentView === 'face' && faceReady,   // 只在发言视图且人脸服务就绪时渲染，不浪费 GPU
+          () => {},
+        );
+        if (vf) { vf.classList.remove('lite-face'); vf.classList.add('turnable'); }
+        try { this.renderer.setIdleFps(12); } catch (e) {}
+        // 待机注视 / 眨眼 / 说话专注：rAF 循环由 frames.js 的 animate 驱动
+        this.renderer.animate(this.attention, (head) => {
+          if (!head) return;
+          if (head.yaw != null) this.pose.yaw = Math.max(-45, Math.min(45, Math.round(head.yaw)));
+          if (head.pitch != null) this.pose.pitch = Math.max(-15, Math.min(15, Math.round(head.pitch)));
+          this.syncPoseUI();
+        });
+        console.info('[face] 标准版 RealFaceXG：服务端实时帧渲染');
+      } catch (e) {
+        console.warn('[face] 标准版 RealFaceXG 初始化失败，保留静态头像兜底', e);
+        this.renderer = null;
+      }
     }
     this.refreshPreview();
   },
@@ -348,6 +413,7 @@ const face = {
   },
   maybeHint() {
     if (this.hintShown) return;
+    if (this.mode === 'off') return;
     const el = $('#face-gesture-hint');
     if (!el) return;
     this.hintShown = true;
@@ -750,6 +816,7 @@ function renderLobby() {
   });
   renderBoardUI();
   renderLlmRow();
+  renderFaceEngineRow();
   // 默认选中第一位角色（少点一下）
   const first = meta.characters[0];
   if (first) selectAvatar(first.id);
@@ -859,6 +926,125 @@ function selectAvatar(id) {
   syncPresence();
 }
 
+function renderFaceEngineRow() {
+  const row = $('#face-engine-row');
+  if (!row) return;
+  row.innerHTML = '';
+  const opts = [
+    { id: 'lite', name: '轻量版', tag: '默认', sub: '浏览器渲染 · 高并发' },
+    { id: 'standard', name: '标准版', tag: 'RealFaceXG', sub: '服务端实时口型' },
+  ];
+  opts.forEach((o) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'face-card';
+    btn.dataset.faceEngine = o.id;
+    btn.title = `${o.name}${o.tag ? ' · ' + o.tag : ''}：${o.sub}`;
+    btn.innerHTML = `<span class="fc-head"><span class="fc-name">${escapeHtml(o.name)}</span>${o.tag ? `<span class="fc-tag">${escapeHtml(o.tag)}</span>` : ''}</span><span class="fc-sub">${escapeHtml(o.sub)}</span>`;
+    btn.addEventListener('click', () => selectFaceEngine(o.id));
+    row.appendChild(btn);
+  });
+  renderFaceEngineUI();
+}
+
+// 数字人引擎选择器状态：selected 高亮 + 右侧提示（轻量渲染 / 标准版加载中 / 已就绪 / 失败）
+function renderFaceEngineUI() {
+  const row = $('#face-engine-row');
+  if (!row) return;
+  const usable = faceServerEnabled();
+  const eng = effectiveFaceEngine();
+  $$('.face-card', row).forEach((el) => {
+    const chosen = usable && eng === el.dataset.faceEngine;
+    el.classList.toggle('selected', chosen);
+    el.disabled = !usable;
+    el.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+  });
+  const hint = $('#face-engine-hint');
+  if (!hint) return;
+  const f = health && health.face;
+  hint.title = '';
+  if (f && (f.enabled === false || f.mode === 'off')) {
+    hint.textContent = '服务端已关闭数字人';
+  } else if (eng === 'standard') {
+    if (faceStandardReady(f)) {
+      hint.textContent = (f && f.load_s) ? `RealFaceXG 已就绪 · ${Number(f.load_s).toFixed(1)}s` : 'RealFaceXG 已就绪';
+    } else if (faceEngineBusy || (f && f.alive)) {
+      hint.textContent = '标准版加载中…（首次约 2–8 秒）';
+    } else if (faceEngineError || (f && f.error)) {
+      hint.textContent = '标准版启动失败，可切回轻量版';
+      hint.title = faceEngineError || (f && f.error) || '';
+    } else {
+      hint.textContent = 'RealFaceXG 服务端实时驱动';
+    }
+  } else if (eng === 'lite') {
+    hint.textContent = '浏览器渲染 · 不占服务端算力';
+  } else {
+    hint.textContent = '';
+  }
+}
+
+function selectFaceEngine(mode) {
+  if (mode !== 'lite' && mode !== 'standard') return;
+  if (!faceServerEnabled()) return;
+  selectedFaceEngine = mode;
+  faceEngineError = '';
+  persistFaceEngine(mode);
+  faceReady = computeFaceReady();
+  renderFaceEngineUI();
+  renderServices();
+  if (mode === 'standard' && !faceStandardReady(health && health.face)) ensureStandardWorker();
+}
+
+// 选择标准版时按需拉起服务端 worker（幂等）：默认 lite 服务无需重启；冷启动期间轮询 fresh health，
+// 就绪后由 refreshHealth 触发 faceReady=true，随后入座即走 frames.js 服务端实时帧。
+function ensureStandardWorker() {
+  if (faceEnsurePromise) return faceEnsurePromise;
+  faceEnsurePromise = (async () => {
+    faceEngineBusy = true;
+    faceEngineError = '';
+    renderFaceEngineUI();
+    try {
+      const res = await api('POST', `${API}/face/standard`, {});
+      if (!res.ok) {
+        faceEngineError = (res.data && res.data.error) || '标准版启动失败';
+        return;
+      }
+      if (res.data && res.data.face) {
+        health = { ...(health || {}), face: res.data.face };
+        faceReady = computeFaceReady();
+        renderServices();
+      }
+      renderFaceEngineUI();
+      const deadline = Date.now() + 90000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 600));
+        await refreshHealth({ fresh: true });
+        const ff = health && health.face;
+        if (ff && faceStandardReady(ff)) break;
+        if (ff && ff.error && !ff.alive) { faceEngineError = ff.error; break; }
+        if (!ff || ff.enabled === false) { faceEngineError = '服务端已关闭数字人'; break; }
+      }
+    } catch (e) {
+      faceEngineError = String((e && e.message) || e || '标准版启动失败');
+    } finally {
+      faceEngineBusy = false;
+      faceReady = computeFaceReady();
+      renderFaceEngineUI();
+      renderServices();
+    }
+  })().finally(() => { faceEnsurePromise = null; });
+  return faceEnsurePromise;
+}
+
+function maybeAutoEnsureStandard() {
+  if (faceEnsurePromise || faceEngineBusy) return;
+  if (!health || !health.face || health.face.enabled === false || health.face.mode === 'off') return;
+  if (effectiveFaceEngine() !== 'standard') return;
+  if (faceStandardReady(health.face)) return;
+  if (faceEngineError) return;
+  ensureStandardWorker();
+}
+
 function renderServices() {
   const el = $('#lobby-services');
   if (!el) return;
@@ -868,7 +1054,14 @@ function renderServices() {
   const engines = Array.isArray(h.llms) ? h.llms : [];
   const ttsOk = !!(h.tts && h.tts.available && h.tts.enabled !== false);
   const f = h.face || {};
-  const fLite = f.mode === 'lite';   // 轻量版：浏览器内 WebGL2 渲染，服务端不跑 LivePortrait worker
+  const eng = effectiveFaceEngine();
+  const stdReady = faceStandardReady(f);
+  const stdLoading = !stdReady && (faceEngineBusy || (f.alive === true));
+  const faceSvc = (eng === 'off' || f.enabled === false || f.mode === 'off')
+    ? `<span class="svc"><span class="dot bad"></span>数字人<b>已关闭</b></span>`
+    : (eng === 'standard'
+      ? `<span class="svc"><span class="dot ${stdReady ? 'ok' : (stdLoading ? 'wait' : 'bad')}"></span>RealFaceXG<b>${stdReady ? '就绪' : (stdLoading ? '加载中…' : '未启动')}</b></span>`
+      : `<span class="svc"><span class="dot ${h.face ? 'ok' : 'wait'}"></span>轻量数字人<b>浏览器渲染</b></span>`);
   const asr = h.asr || {};
   const llmRows = engines.length
     ? engines.map((e) => `<span class="svc"><span class="dot ${e.ok ? 'ok' : 'bad'}"></span>${escapeHtml(e.name || e.id)}<b>${e.ok ? '在线' : '离线'}</b></span>`).join('')
@@ -877,7 +1070,7 @@ function renderServices() {
   el.innerHTML = `${llmRows}
     <span class="svc"><span class="dot ${ttsOk ? 'ok' : 'bad'}"></span>语音合成<b>${ttsOk ? '在线' : '不可用'}</b></span>
     <span class="svc"><span class="dot ${asr.ready ? 'ok' : (asr.alive ? 'wait' : 'bad')}"></span>语音识别<b>${asrTxt}</b></span>
-    <span class="svc"><span class="dot ${f.ready ? 'ok' : (f.alive ? 'wait' : 'bad')}"></span>${fLite ? '轻量数字人' : 'RealFaceXG'}<b>${f.ready ? (fLite ? '浏览器渲染' : '就绪') : (f.alive ? '加载中…' : '未启动')}</b></span>`;
+    ${faceSvc}`;
   const dot = $('#lobby-dot');
   if (dot) {
     dot.textContent = health ? '在线' : '连接中…';
@@ -885,18 +1078,20 @@ function renderServices() {
   }
 }
 
-async function refreshHealth() {
+async function refreshHealth(opts = {}) {
   const wasReady = faceReady;
   try {
-    const r = await fetch(`${API}/health`);
+    const r = await fetch(`${API}/health${opts.fresh ? '?fresh=1' : ''}`);
     health = await r.json();
   } catch (e) {
     health = null;
   }
   ttsAvailable = !!(health && health.tts && health.tts.available && health.tts.enabled !== false);
-  faceReady = !!(health && health.face && health.face.ready);
+  faceReady = computeFaceReady();
   if (faceReady && !wasReady && sid) face.refreshPreview();
   renderServices();
+  renderFaceEngineUI();
+  maybeAutoEnsureStandard();
   updateSoundBtn();
   return health;
 }
@@ -1334,12 +1529,16 @@ function buildCast() {
 
 function syncCast() {
   if (!state) return;
+  const shc = sheriffCandidateSets(state.sheriff);
   for (const p of state.seats) {
     const el = $(`.cast-item[data-seat="${p.seat}"]`);
     if (!el) continue;
     el.classList.toggle('is-dead', !p.alive);
     el.classList.toggle('is-human', !!p.human);
     el.classList.toggle('is-sheriff', !!p.sheriff);
+    const withdrew = shc.active && shc.withdrawn.has(p.seat);
+    el.classList.toggle('is-withdrawn', withdrew);
+    el.classList.toggle('is-candidate', shc.active && shc.cands.has(p.seat) && !withdrew);
   }
 }
 
@@ -1531,10 +1730,20 @@ async function handleVote(ev) {
 
 // 警长竞选事件：座次徽标状态由 state 同步（含警长卸任 / 移交 / 撕毁）
 async function handleSheriffRefresh(ev) {
-  if (ev && ev.type === 'sheriff_signup' && state && state.sheriff) {
-    state.sheriff.candidates = ev.candidates || [];
+  if (ev && state && state.sheriff) {
+    if (ev.type === 'sheriff_signup') state.sheriff.candidates = ev.candidates || [];
+    if (ev.type === 'sheriff_withdraw') state.sheriff.withdrawn = ev.withdrawn || [];
   }
   syncSeatsFromState();
+}
+
+// 警长竞选进行中（status=pending）返回上警 / 已退水座位集合；选举结束后不再标记
+function sheriffCandidateSets(sh) {
+  const info = sh || {};
+  const active = !!info.enabled && info.status === 'pending';
+  const cands = new Set(active ? (info.candidates || []) : []);
+  const withdrawn = new Set(active ? (info.withdrawn || []) : []);
+  return { active, cands, withdrawn };
 }
 
 async function handleSheriffElected(ev) {
@@ -1547,7 +1756,8 @@ async function handleSheriffElected(ev) {
   }
   const el = seatEl(ev.seat);
   if (el) el.classList.add('is-sheriff');
-  syncCast();
+  if (state && state.sheriff) state.sheriff.status = 'elected';
+  syncSeatsFromState();
   showNarratorCard('👮 警长', `${ev.seat}号 ${ev.name || seatName(ev.seat)} 当选警长！`);
   await waitSkip(700);
   $('#narrator').hidden = true;
@@ -1555,9 +1765,9 @@ async function handleSheriffElected(ev) {
 
 async function handleSheriffLost(ev) {
   setView('table');
-  if (state && state.sheriff) state.sheriff.seat = null;
+  if (state && state.sheriff) { state.sheriff.seat = null; state.sheriff.status = 'lost'; }
   $$('.seat').forEach((el) => el.classList.remove('is-sheriff'));
-  syncCast();
+  syncSeatsFromState();
   await waitSkip(300);
 }
 
@@ -1654,6 +1864,8 @@ function buildSeats() {
         <span class="seat-num">${p.seat}</span>
         ${p.human ? '<span class="seat-you">你</span>' : ''}
         <span class="seat-sheriff">👮 警长</span>
+        <span class="seat-candidate">上警</span>
+        <span class="seat-withdrawn">退水</span>
         <span class="seat-dead-tag">出局</span>
       </span>
       <span class="seat-nm">${escapeHtml(p.name)}</span>
@@ -1667,6 +1879,7 @@ function buildSeats() {
 
 function syncSeatsFromState() {
   if (!state) return;
+  const shc = sheriffCandidateSets(state.sheriff);
   for (const p of state.seats) {
     const el = seatEl(p.seat);
     if (!el) continue;
@@ -1674,6 +1887,9 @@ function syncSeatsFromState() {
     el.classList.toggle('is-dead', !p.alive);
     el.classList.toggle('is-idiot', !!p.idiot_revealed);
     el.classList.toggle('is-sheriff', !!p.sheriff);
+    const withdrew = shc.active && shc.withdrawn.has(p.seat);
+    el.classList.toggle('is-withdrawn', withdrew);
+    el.classList.toggle('is-candidate', shc.active && shc.cands.has(p.seat) && !withdrew);
     if (p.role) {
       el.classList.add('is-revealed');
       const roleEl = $('.seat-role', el);
@@ -3204,6 +3420,7 @@ function bindEvents() {
 async function init() {
   bindEvents();
   syncVolumeUI();
+  selectedFaceEngine = faceModeOverride() || storedFaceEngine() || null;
   try {
     const r = await api('GET', `${API}/meta`);
     if (!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || '加载角色资料失败');
@@ -3229,6 +3446,9 @@ window.__wwV2 = {
   cnToDigits, extractSeat, handleVoiceCommand, analyzeSpeech, getView: () => currentView, getState: () => state,
   face: () => ({
     ready: !!faceReady, mode: face.mode, lite: face.mode === 'lite', person: face.person, pose: { ...face.pose }, mood: face.mood, strength: face.strength,
+    engine: effectiveFaceEngine(), selected: selectedFaceEngine,
+    serverMode: (health && health.face && health.face.mode) || null,
+    standardReady: faceStandardReady(health && health.face), busy: faceEngineBusy, error: faceEngineError,
     act: face.lastAct ? { id: face.lastAct.id, gesture: face.lastAct.gesture, label: face.lastAct.label, yaw: face.lastAct.yaw, steps: face.lastAct.plan.steps.length } : null,
     attention: face.attention ? { playing: face.attention.playing, waiting: face.attention.waiting } : null,
     canvasTick: face.canvas ? face.canvas.dataset.time || '' : '',

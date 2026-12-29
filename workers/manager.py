@@ -42,10 +42,11 @@ class FaceWorker:
         self.ready_file = self.scratch / "ready.json"
         self.log_file = ROOT / "logs" / "face_worker.log"
         self._lock = threading.Lock()
+        self._start_lock = threading.Lock()
 
     @property
     def needs_worker(self) -> bool:
-        """是否需要拉起本地 LivePortrait face worker 子进程（轻量版不需要）。"""
+        """启动时是否需要拉起本地 LivePortrait face worker 子进程（默认 lite 不预启）。"""
         return self.mode == "standard"
 
     @property
@@ -56,40 +57,84 @@ class FaceWorker:
     def ready(self) -> bool:
         return bool(self.port)
 
+    def _reap_dead(self):
+        """worker 进程意外退出时清掉过期端口，避免 health 继续报 ready。"""
+        proc = self.proc
+        if proc is not None and proc.poll() is not None:
+            with self._lock:
+                if self.proc is proc:
+                    if self.error is None and self.port is not None:
+                        self.error = f"face worker exited with {proc.returncode}"
+                    self.proc = None
+                    self.port = None
+
+    @property
+    def worker_alive(self) -> bool:
+        proc = self.proc
+        return bool(proc is not None and proc.poll() is None)
+
     def start(self, timeout: float = 120.0):
         if not self.enabled:
             self.error = "disabled"
             return
         if self.mode == "lite":
-            # 浏览器内渲染：服务端无人脸 worker，health.face.ready 直接为 True
+            # 默认轻量版：启动时不预启人脸 worker（海量用户不占服务端 GPU）；
+            # standard 场景由 /api/face/standard 按需拉起（ensure_worker）。
             self.error = None
             return
-        if not PYTHON.exists():
-            self.error = f"RealFaceXG python not found: {PYTHON}"
-            return
-        self.scratch.mkdir(parents=True, exist_ok=True)
-        self.log_file.parent.mkdir(parents=True, exist_ok=True)
-        self.ready_file.unlink(missing_ok=True)
-        env = dict(os.environ)
-        env["REALFACEXG_HOME"] = str(REALFACE)
-        env["PYTHONUNBUFFERED"] = "1"
-        log = open(self.log_file, "ab")
-        cmd = [str(PYTHON), str(ROOT / "workers" / "face_worker.py"),
-               "--ready-file", str(self.ready_file), "--scratch", str(self.scratch)]
-        self.proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=log, stderr=log,
-                                     stdin=subprocess.DEVNULL)
-        threading.Thread(target=self._wait_ready, args=(self.proc, timeout), daemon=True).start()
+        self.ensure_worker(timeout)
+
+    def ensure_worker(self, timeout: float = 120.0) -> bool:
+        """按需拉起 RealFaceXG face worker（幂等、非阻塞：只负责启动，就绪由后台线程写 port）。"""
+        if not self.enabled:
+            self.error = "disabled"
+            return False
+        with self._start_lock:
+            self._reap_dead()
+            if self.port:
+                return True
+            if self.proc is not None and self.proc.poll() is None:
+                return True  # 已在加载中，重复请求直接复用
+            if not PYTHON.exists():
+                self.error = f"RealFaceXG python not found: {PYTHON}"
+                return False
+            self.scratch.mkdir(parents=True, exist_ok=True)
+            self.log_file.parent.mkdir(parents=True, exist_ok=True)
+            self.ready_file.unlink(missing_ok=True)
+            env = dict(os.environ)
+            env["REALFACEXG_HOME"] = str(REALFACE)
+            env["PYTHONUNBUFFERED"] = "1"
+            cmd = [str(PYTHON), str(ROOT / "workers" / "face_worker.py"),
+                   "--ready-file", str(self.ready_file), "--scratch", str(self.scratch)]
+            log = open(self.log_file, "ab")
+            try:
+                proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=log, stderr=log,
+                                        stdin=subprocess.DEVNULL)
+            finally:
+                log.close()
+            self.proc = proc
+            self.port = None
+            self.load_s = None
+            self.error = None
+            threading.Thread(target=self._wait_ready, args=(proc, timeout), daemon=True).start()
+            return True
 
     def _wait_ready(self, proc: subprocess.Popen, timeout: float):
         deadline = time.time() + timeout
         while time.time() < deadline:
+            if self.proc is not proc:
+                return
             if proc.poll() is not None:
-                self.error = f"face worker exited with {proc.returncode}"
+                with self._lock:
+                    if self.proc is proc:
+                        self.error = f"face worker exited with {proc.returncode}"
                 return
             if self.ready_file.exists():
                 try:
                     info = json.loads(self.ready_file.read_text())
                     with self._lock:
+                        if self.proc is not proc:
+                            return
                         self.port = int(info["port"])
                         self.load_s = info.get("load_s")
                         self.error = None
@@ -97,20 +142,26 @@ class FaceWorker:
                 except (ValueError, KeyError, OSError):
                     pass
             time.sleep(0.4)
-        self.error = "face worker start timeout"
+        with self._lock:
+            if self.proc is proc and not self.port:
+                self.error = "face worker start timeout"
 
     def status(self) -> dict:
+        self._reap_dead()
+        alive = self.worker_alive
+        standard_ready = bool(self.port)
         if self.mode == "lite":
             return {
                 "enabled": True,
                 "ready": True,
-                "alive": False,
+                "alive": alive,
                 "mode": "lite",
-                "port": None,
-                "load_s": None,
-                "error": None,
+                "port": self.port,
+                "load_s": self.load_s,
+                "error": self.error,
+                "standard_available": True,
+                "standard_ready": standard_ready,
             }
-        alive = bool(self.proc and self.proc.poll() is None)
         return {
             "enabled": self.enabled,
             "ready": self.ready,
@@ -119,17 +170,22 @@ class FaceWorker:
             "port": self.port,
             "load_s": self.load_s,
             "error": self.error,
+            "standard_available": self.enabled,
+            "standard_ready": standard_ready if self.enabled else False,
         }
 
     def stop(self):
-        if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-        self.proc = None
-        self.port = None
+        with self._start_lock:
+            proc = self.proc
+            if proc and proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            self.proc = None
+            self.port = None
+            self.load_s = None
 
 
 class AsrWorker:
