@@ -52,6 +52,7 @@ let toastTimer = null;
 let submitting = false;       // 人类操作提交中（防抖，避免重复点击叠加请求）
 let serverBusy = false;       // 后端正在处理动作 / AI 推演（/state 的 busy 字段）
 let pollTimer = 0;            // “AI 思考中”轮询 /state 的定时器
+let pollGen = 0;              // 轮询代际：重启/停轮询后旧请求回来不再续命
 let dockWaitTimer = 0;        // dock 等待秒表
 // 切片推进协议：/new、/action 立即返回（more=true），AI 推演由前端循环 POST /advance 一片片拉取
 let lastEvId = 0;             // 已消费事件的最大 id（去重 + /state?since= 增量补齐）
@@ -954,26 +955,52 @@ function ingestEvents(events) {
   return evs;
 }
 
+function makeSnapshot(res) {
+  if (!res || !res.state) return null;
+  return { __wwSnapshot: true, state: res.state, hasNeed: 'need' in res, need: res.need || null };
+}
+
+// 应用一份状态快照。快照在事件队列里作为“屏障”排队：必须等排在它前面的
+// 事件（旁白/发言/投票/死亡…）都播完，才允许更新桌面存活态、阶段与身份卡，
+// 防止预取到后面的切片时，把未来的死讯/投票结果提前渲染出来。
+function applySnapshot(snap) {
+  if (!snap || !snap.state) return;
+  state = snap.state;
+  if (snap.hasNeed) need = snap.need || null;
+  if (!seatsBuilt) buildSeats();
+  renderHud();
+  renderMeCard();
+  syncSeatsFromState();
+}
+
 function applyResponse(res) {
   if (!res) return;
-  if (res.state) {
-    state = res.state;
-    if ('need' in res) need = res.need || null;
-    renderHud();
-    renderMeCard();
-    if (!seatsBuilt) buildSeats();
-  }
   if ('busy' in res) serverBusy = !!res.busy;
   if ('more' in res) moreSlice = !!res.more;
+  // 首次开局：立即用初始快照建桌（此时尚无后续剧情）；其余状态一律走队列屏障。
+  let bootstrapped = false;
+  if (res.state && !state) {
+    applySnapshot(makeSnapshot(res));
+    bootstrapped = true;
+  }
   if (serverBusy) {
+    if (!bootstrapped) {
+      const snap = makeSnapshot(res);
+      if (snap) enqueue([snap], afterQueueDrain);
+    }
     // 后端还在推演（别的请求在途 / 刷新后碰到）：进入轮询，不再叠发请求
     setDockBusy('AI 玩家正在思考中…', false, true);
     startPolling();
     return;
   }
   const events = ingestEvents(res.events);
-  if (events.length) {
-    enqueue(events, afterQueueDrain);
+  const items = events.slice();
+  if (!bootstrapped) {
+    const snap = makeSnapshot(res);
+    if (snap) items.push(snap);   // 状态屏障：排在本片事件之后
+  }
+  if (items.length) {
+    enqueue(items, afterQueueDrain);
   } else if (!processing) {
     afterQueueDrain();
   }
@@ -1023,38 +1050,39 @@ async function pumpAdvance() {
 // 后端思考中轮询：每 1.2s 拉一次 /state?since=<lastEvId>，把在途切片新产生的事件补上；
 // busy=False 后按最新状态继续主流程（没轮到人类就继续切片推进）
 function stopPolling() {
+  pollGen += 1;
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0; }
 }
 
 function startPolling(delay = 1200) {
   stopPolling();
+  const myGen = pollGen;
+  const mySid = sid;
+  const myEpoch = playEpoch;
   const tick = async () => {
     pollTimer = 0;
-    if (!sid) return;
+    if (!sid || sid !== mySid || playEpoch !== myEpoch || myGen !== pollGen) return;
     const r = await api('GET', `api/game/${sid}/state?since=${lastEvId}`);
-    if (!r.ok || !r.data || r.data.error) { pollTimer = setTimeout(tick, 2000); return; }
+    if (sid !== mySid || playEpoch !== myEpoch || myGen !== pollGen) return;
+    if (!r.ok || !r.data || r.data.error) {
+      if (myGen === pollGen && sid === mySid && playEpoch === myEpoch) pollTimer = setTimeout(tick, 2000);
+      return;
+    }
     const d = r.data;
-    if (d.state) state = d.state;
-    if ('need' in d) need = d.need || null;
-    serverBusy = !!d.busy && !state.finished;
-    renderHud();
-    renderMeCard();
-    syncSeatsFromState();
+    // 事件 + 状态屏障一起入队：轮询到的最新状态也不能越过尚未播完的语音提前生效
     const evs = ingestEvents(d.events);
-    if (evs.length) enqueue(evs, afterQueueDrain);
-    if (serverBusy) {
+    const snap = makeSnapshot(d);
+    const items = evs.slice();
+    if (snap) items.push(snap);
+    serverBusy = !!d.busy && !(d.state && d.state.finished);
+    if (items.length) {
+      enqueue(items, afterQueueDrain);
+    } else if (!processing) {
+      afterQueueDrain();
+    }
+    if (serverBusy && myGen === pollGen) {
       pollTimer = setTimeout(tick, 1200);
-      return;
     }
-    renderLogFromState();
-    if (state.finished) {
-      setDockIdle('本局已结束');
-      showEndOverlay();
-      return;
-    }
-    if (need) { renderNeed(need); return; }
-    moreSlice = true;        // 后端空闲且没轮到人类 → 继续切片推进
-    pumpAdvance();
   };
   pollTimer = setTimeout(tick, delay);
 }
@@ -1080,6 +1108,10 @@ async function processQueue() {
   processing = true;
   while (queue.length) {
     const ev = queue.shift();
+    if (ev && ev.__wwSnapshot) {
+      try { applySnapshot(ev); } catch (e) { console.error('[snapshot]', e); }
+      continue;
+    }
     setDockBusy(eventBusyLabel(ev), true);
     try {
       await handleEvent(ev);
@@ -1238,8 +1270,13 @@ async function handleSpeech(ev) {
 }
 
 async function handleDeath(ev) {
+  if (state) {
+    const p = state.seats.find((x) => x.seat === ev.seat);
+    if (p) p.alive = false;
+  }
   const el = seatEl(ev.seat);
   if (el) el.classList.add('is-dead');
+  syncSeatsFromState();
   await waitSkip(320);
 }
 

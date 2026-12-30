@@ -379,7 +379,9 @@ class LocalAI:
             task = (
                 f"现在是第{ctx['round']}夜狼人行动前的密聊，只有狼队友能听到。候选袭击目标：{cand_text}。"
                 f"{self_kill_note}"
-                "请用 20～40 字说出你建议袭击谁以及理由。"
+                + ("没有公开发言信息时，不要默认挑座位号最小的 1 号；请结合角色人设/偏好选择任意非狼队友目标。"
+                   if ctx.get("round") == 1 else "")
+                + "请用 20～40 字说出你建议袭击谁以及理由。"
                 '只输出一个 JSON 对象，格式：{"target": 座位号, "line": "密聊内容"}，不要多余文字。'
             )
             fallback_target = None
@@ -563,7 +565,9 @@ class LocalAI:
         cand_text = "、".join(f"{s}号" for s in candidates) or "无"
         task = (
             f"现在是第{ctx['round']}夜狼人行动，请和队友一起选定今晚要袭击的玩家。候选：{cand_text}。"
-            '只输出一个 JSON 对象：{"target": 座位号, "reason": "不超过15字的理由"}，不要多余文字。'
+            + ("没有公开发言信息时，不要默认挑座位号最小的 1 号；请结合角色人设/偏好选择任意非狼队友目标。"
+               if ctx.get("round") == 1 else "")
+            + '只输出一个 JSON 对象：{"target": 座位号, "reason": "不超过15字的理由"}，不要多余文字。'
         )
         raw = self._chat(ctx, task, temperature=0.6, max_tokens=120)
         obj = parse_json(raw or "") or {}
@@ -581,8 +585,13 @@ class LocalAI:
         for c in claims:
             if c in pool:
                 return c
-        scored = sorted(pool, key=lambda s: (-mentions.get(s, 0), s))
-        return scored[0] if scored else self.rng.choice(pool)
+        scored = sorted(pool, key=lambda s: -mentions.get(s, 0))
+        if not scored:
+            return self.rng.choice(pool)
+        top = mentions.get(scored[0], 0)
+        best = [s for s in pool if mentions.get(s, 0) == top]
+        # 无公开信息时不能按座位号兜底成“永远刀 1 号”：同分目标随机挑，避免可预测偏置被误读成偷看身份
+        return self.rng.choice(best)
 
     def decide_seer_check(self, ctx, candidates: list[int], checked: list[int]) -> dict:
         cand_text = "、".join(f"{s}号" for s in candidates) or "无"

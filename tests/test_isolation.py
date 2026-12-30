@@ -29,8 +29,17 @@ class TestIsolation(unittest.TestCase):
             ctx = g.ai_ctx(seat)
             role = p["role"]
             self.assertEqual(ctx["me"]["role"], role)
+            # 上下文键白名单：除公开字段外，只允许本人身份的私有字段，防止新字段把别角色私有信息带进来
+            public_keys = {"me", "board", "board_line", "round", "phase", "stage",
+                           "alive", "dead", "log", "talks", "summary", "sheriff"}
+            private_keys = {
+                "wolf": {"teammates", "wolf_log"}, "wolfking": {"teammates", "wolf_log"},
+                "seer": {"seer_checks"}, "witch": {"witch"}, "guard": {"guard"},
+            }.get(role, set())
+            self.assertLessEqual(set(ctx), public_keys | private_keys,
+                                 f"{seat}号({role}) 上下文出现越权字段：{set(ctx) - public_keys - private_keys}")
             # 结构化字段隔离
-            if role != "wolf":
+            if role not in ("wolf", "wolfking"):
                 self.assertNotIn("teammates", ctx)
                 self.assertNotIn("wolf_log", ctx)
             else:
@@ -40,6 +49,8 @@ class TestIsolation(unittest.TestCase):
                 self.assertNotIn("seer_checks", ctx)
             if role != "witch":
                 self.assertNotIn("witch", ctx)
+            if role != "guard":
+                self.assertNotIn("guard", ctx)
             # 渲染后的提示词隔离
             prompt = build_system(ctx) + "\n\n" + build_context(ctx)
             allowed = {
@@ -174,6 +185,45 @@ class TestIsolation(unittest.TestCase):
         ctx2 = g2.ai_ctx(5)
         self.assertTrue(ctx2["witch"]["antidote"])
         self.assertNotIn("看不到", "\n".join(_private_lines(ctx2)))
+
+    def test_wolf_fallback_no_seat1_bias(self):
+        """启发式兜底无信息时不能永远按最小座位号刀 1/4 号（否则会被误读成偷看身份）。"""
+        import random
+        from helpers import STD_ROLES, make_game
+
+        g = make_game(STD_ROLES, human_seat=9)
+        ctx = g.ai_ctx(1)             # 1 号狼人，狼队友 2/3，非狼候选 4~9
+        cands = list(range(1, 10))
+        targets = [LocalAI(llm=None, rng=random.Random(seed))._fallback_wolf_kill(ctx, cands)
+                   for seed in range(80)]
+        self.assertEqual(set(targets), {4, 5, 6, 7, 8, 9})
+        self.assertNotIn(1, targets)
+
+        # 有公开发言点名时优先点名最多的非狼目标；同分时随机而非固定最小座位号
+        ctx2 = dict(ctx)
+        ctx2["summary"] = {"seer_claims": [], "wolf_accused": [], "mentions": {5: 3, 6: 1, 7: 3}}
+        targets2 = [LocalAI(llm=None, rng=random.Random(seed))._fallback_wolf_kill(ctx2, cands)
+                    for seed in range(80)]
+        self.assertEqual(set(targets2), {5, 7})
+
+    def test_wolf_chat_first_night_prompt_avoids_default_seat1(self):
+        """狼人首夜密聊提示词应明确避免“无信息就默认刀 1 号”的模型锚定。"""
+        from helpers import STD_ROLES, make_game
+
+        g = make_game(STD_ROLES, human_seat=9)
+        calls = []
+
+        class _FakeLLM:
+            def complete(self, messages, temperature=0.8, max_tokens=160):
+                calls.append(messages)
+                return '{"target": 6, "line": "我觉得今晚可以刀 6 号，先看看局面。"}'
+
+        ai = LocalAI(llm=_FakeLLM())
+        ctx = g.ai_ctx(1)
+        res = ai.wolf_chat(ctx, list(range(1, 10)))
+        self.assertEqual(res["target"], 6)
+        user_prompt = calls[0][1]["content"]
+        self.assertIn("不要默认挑座位号最小的 1 号", user_prompt)
 
 
 if __name__ == "__main__":
