@@ -27,7 +27,7 @@ from engine import asr_fix, roster, rules  # noqa: E402
 from engine.asr_fix import AsrCalibrator  # noqa: E402
 from engine.game import ConflictError, Game, GameError  # noqa: E402
 from engine.llm import (DEFAULT_ENGINE, DEFAULT_THINKING, LLMClient, THINKING_IDS,  # noqa: E402
-                         THINKING_LEVELS, engine_specs, get_engine)
+                         THINKING_LEVELS, engine_specs, get_engine, runtime_status as llm_runtime_status)
 from engine.presence import PresenceBoard  # noqa: E402
 from engine.tts import TtsClient, tts_text  # noqa: E402
 from workers.manager import AsrWorker, FaceWorker  # noqa: E402
@@ -75,19 +75,27 @@ class GameStore:
             self._busy_n[sid] = n
 
     def llm_for(self, engine_id: str | None, thinking: str | None = None):
-        """按对局绑定的引擎（及可选思考强度）取 LLM 客户端（未知/缺省回落到默认引擎）。"""
+        """按对局绑定的引擎（及可选思考强度）取 LLM 客户端（未知/缺省回落到默认引擎）。
+
+        DeepSeek 云端引擎附带本地 Qwen4 兜底：云端 502/超时/空返回时自动切换（保留人设与上下文），
+        并短暂熔断主引擎，避免每一步都白等 10s×2 后退化成无人设的启发式模板。
+        """
         if engine_id and engine_id in self.engines:
             client = self.engines[engine_id]
         else:
             client = self.llm
-        if client is None or not thinking:
-            return client
-        spec = get_engine(getattr(client, "engine_id", "") or "") or {}
-        if not spec.get("thinking"):
-            return client
-        if str(client.reasoning_effort or "").strip().lower() == str(thinking).strip().lower():
-            return client
-        return client.with_effort(thinking)
+        if client is None:
+            return None
+        if thinking:
+            spec = get_engine(getattr(client, "engine_id", "") or "") or {}
+            if (spec.get("thinking")
+                    and str(client.reasoning_effort or "").strip().lower() != str(thinking).strip().lower()):
+                client = client.with_effort(thinking)
+        if getattr(client, "engine_id", "") == "deepseek" and not getattr(client, "fallbacks", None):
+            fb = self.engines.get("qwen")
+            if fb is not None and fb is not client:
+                client = client.with_fallback(fb)
+        return client
 
     def lock(self, sid: str) -> asyncio.Lock:
         if sid not in self.locks:
@@ -449,6 +457,7 @@ async def _collect_health(app):
         "ok": True,
         "llm": llm_health,
         "llms": engines,
+        "llm_runtime": llm_runtime_status(),
         "tts": tts_health,
         "face": app["face"].status(),
         "asr": app["asr"].status(),

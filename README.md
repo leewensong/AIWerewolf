@@ -129,6 +129,7 @@ python server.py --unix-socket ../WebXRJubensha/_run/werewolf.sock --prewarm
 - **事件驱动 + `need` 协议**：`advance()` 一直推进到「需要人类操作」或「对局结束」，一次返回期间的全部事件、`need` 与 `state`。前端把事件当队列逐条播放，播完再展示操作面板，天然与语音/口型串行。
 - **服务端持有语音文本**：事件生成时登记到 `event_store`，前端凭 `sid + event id` 请求音频，不接受任意文本合成。
 - **信息隔离**：AI 提示词只由 `Game.ai_ctx(seat)` 构造；狼人夜聊、查验结果、女巫药水不会出现在非本人的提示词与人类客户端事件里（`tests/test_isolation.py` 强制校验）。
+- **LLM 兜底与熔断**：对局 AI 默认走 DeepSeek 1214 云端（`GameStore.llm_for` 在应用对局思考档位后附带本地 `qwen` 兜底）；云端返回 429/500/502/503/504、超时或空返回时自动切到 Qwen4（仍带相同的人设/上下文提示词），瞬时故障同时熔断主引擎 `WEREWOLF_LLM_COOLDOWN` 秒（默认 45s，期间直接走兜底不再白等），主引擎成功一次即恢复；`GET /api/health` 的 `llm_runtime` 暴露 `degraded` 与各引擎熔断原因/剩余时间；`tests/test_llm_fallback.py` 覆盖。
 - **可恢复**：每次行动/推进后写 `data/sessions/<sid>.json`（含事件存储、日志、随机种子与 need），重启服务后凭 `sid` 恢复对局。
 
 ### 项目结构

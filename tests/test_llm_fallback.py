@@ -126,6 +126,127 @@ class TestThinkingFallback(unittest.TestCase):
         self.assertTrue(ds["thinking"])
         self.assertFalse(llm_mod.get_engine("qwen")["thinking"])
 
+class TestEngineFallback(unittest.TestCase):
+    """云端 DeepSeek 502/超时时的兜底链路：切本地 Qwen4（保留人设/上下文）并熔断故障引擎。"""
+
+    def setUp(self):
+        llm_mod.reset_runtime_state()
+
+    def tearDown(self):
+        llm_mod.reset_runtime_state()
+
+    def _client(self):
+        primary = llm_mod.LLMClient.for_engine("deepseek").with_effort("high")
+        fb = llm_mod.LLMClient.for_engine("qwen")
+        return primary.with_fallback(fb)
+
+    def test_failed_primary_falls_back_to_qwen_without_inplace_retry(self):
+        import urllib.error
+        c = self._client()
+        calls = []
+
+        def fake_urlopen(req, timeout=None):
+            calls.append(req.full_url)
+            if "11434" in req.full_url:
+                raise urllib.error.HTTPError(req.full_url, 502, "Bad Gateway", {}, None)
+            return io.BytesIO(_resp("我是2号，兜底也能有人设地发言。"))
+
+        with mock.patch.object(llm_mod.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                mock.patch.object(llm_mod.time, "sleep") as sl:
+            out = c.complete([{"role": "user", "content": "hi"}], max_tokens=100)
+        self.assertEqual(out, "我是2号，兜底也能有人设地发言。")
+        self.assertEqual(len(calls), 2, calls)          # 主引擎 1 次（有兜底时不再原地重试）+ 兜底 1 次
+        self.assertIn("11434", calls[0])
+        self.assertIn("8010", calls[1])
+        self.assertFalse(sl.called)
+        st = llm_mod.runtime_status()
+        self.assertTrue(st["degraded"])
+        self.assertIn("deepseek", st["engines"])
+        self.assertIn("502", st["engines"]["deepseek"]["reason"])
+
+    def test_breaker_skips_primary_on_subsequent_calls(self):
+        c = self._client()
+        llm_mod.mark_engine_down("deepseek", "HTTP Error 502: Bad Gateway", 60)
+        calls = []
+
+        def fake_urlopen(req, timeout=None):
+            calls.append(req.full_url)
+            return io.BytesIO(_resp("兜底直接说话"))
+
+        with mock.patch.object(llm_mod.urllib.request, "urlopen", side_effect=fake_urlopen):
+            out = c.complete([{"role": "user", "content": "hi"}], max_tokens=100)
+        self.assertEqual(out, "兜底直接说话")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("8010", calls[0])                 # 熔断期内完全不访问 11434
+
+    def test_primary_recovery_clears_down_state(self):
+        import time as _time
+        c = self._client()
+        llm_mod.mark_engine_down("deepseek", "HTTP Error 502: Bad Gateway", 60)
+        llm_mod._DOWN["deepseek"]["until"] = _time.time() - 1  # 模拟熔断到期
+
+        def fake_urlopen(req, timeout=None):
+            return io.BytesIO(_resp("主引擎恢复"))
+
+        with mock.patch.object(llm_mod.urllib.request, "urlopen", side_effect=fake_urlopen):
+            out = c.complete([{"role": "user", "content": "hi"}], max_tokens=100)
+        self.assertEqual(out, "主引擎恢复")
+        self.assertFalse(llm_mod.runtime_status()["degraded"])
+
+    def test_empty_thinking_result_uses_fallback_without_marking_down(self):
+        c = self._client()
+        seq = [_resp("", finish="length"), _resp("", finish="length"), _resp("兜底救场")]
+
+        def fake_urlopen(req, timeout=None):
+            return io.BytesIO(seq.pop(0))
+
+        with mock.patch.object(llm_mod.urllib.request, "urlopen", side_effect=fake_urlopen):
+            out = c.complete([{"role": "user", "content": "hi"}], max_tokens=100)
+        self.assertEqual(out, "兜底救场")
+        self.assertEqual(seq, [])
+        self.assertFalse(llm_mod.runtime_status()["degraded"])
+
+    def test_both_engines_fail_raises_with_both_reasons(self):
+        import urllib.error
+        c = self._client()
+
+        def always_502(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 502, "Bad Gateway", {}, None)
+
+        with mock.patch.object(llm_mod.urllib.request, "urlopen", side_effect=always_502), \
+                mock.patch.object(llm_mod.time, "sleep"):
+            with self.assertRaises(llm_mod.LLMError) as ctx:
+                c.complete([{"role": "user", "content": "hi"}], max_tokens=100)
+        self.assertIn("兜底引擎均失败", str(ctx.exception))
+        self.assertIn("qwen", str(ctx.exception))
+
+    def test_gamestore_llm_for_attaches_qwen_fallback_and_keeps_thinking(self):
+        from server import GameStore
+        ds = llm_mod.LLMClient.for_engine("deepseek")
+        qw = llm_mod.LLMClient.for_engine("qwen")
+        store = GameStore(llm=ds, engines={"deepseek": ds, "qwen": qw})
+        c = store.llm_for("deepseek", "max")
+        self.assertEqual(c.engine_id, "deepseek")
+        self.assertEqual(c.reasoning_effort, "max")
+        self.assertEqual([x.engine_id for x in c.fallbacks], ["qwen"])
+        self.assertEqual(store.llm_for("deepseek", "high").reasoning_effort, "high")
+        q = store.llm_for("qwen", "high")
+        self.assertEqual(q.engine_id, "qwen")
+        self.assertEqual(q.fallbacks, [])
+        self.assertIsNone(GameStore(llm=None).llm_for("deepseek", "high"))
+
+    def test_with_effort_and_timeout_preserve_fallbacks(self):
+        c = self._client()
+        c2 = c.with_effort("low")
+        c3 = c.with_timeout(5)
+        self.assertEqual([x.engine_id for x in c2.fallbacks], ["qwen"])
+        self.assertEqual([x.engine_id for x in c3.fallbacks], ["qwen"])
+        self.assertEqual(c2.reasoning_effort, "low")
+        self.assertEqual(c.fallbacks[0].engine_id, "qwen")
+        # 兜底链去重且不包含自身引擎
+        c4 = c.with_fallback(llm_mod.LLMClient.for_engine("qwen"), llm_mod.LLMClient.for_engine("deepseek"))
+        self.assertEqual([x.engine_id for x in c4.fallbacks], ["qwen"])
+
 
 if __name__ == "__main__":
     unittest.main()
