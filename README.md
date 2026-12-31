@@ -12,6 +12,7 @@ AI 玩家各有独立人设、说话风格与 TTS 音色，发言时由 **RealFa
 - **赛后复盘**：结算页「本局复盘」标签 / 顶栏「📜 复盘」按钮，公开每晚刀口（含自刀）、守卫守护、女巫用药、预言家查验、投票明细、自爆、翻牌与开枪；带警长版型还公开上警名单、退水、警长投票明细与 PK、当选 / 警徽流失原因（含警上自爆吞警徽）及警徽移交 / 撕毁记录
 - **轻量数字人（默认，浏览器内直接渲染）**：接入 RealFaceXG 轻量版（`studio-v2/ui/game-lite.js`，WebGL2 渲染 + 烘焙姿态帧，340 KB / gzip≈156 KB），由浏览器自己画口型、眨眼和表情，**不再为每个用户启动 RealFaceXG / LivePortrait 面部 worker**，服务端只送 24 kHz PCM 音频；12 位角色素材在 `assets/lite-faces/<id>.json`（打开谁才加载谁，约 160–220 KB/人）。手势：点眼睛闭眼/睁开、点脸微笑、双击回正（无拖拽转头）。**旧版页面（v1，`/`）与 V2（`/v2/`）都已接入并默认 lite**：v1 动态加载 `/rf/game-lite.js`（不再静态 import `frames.js`，lite 下连 `frames.js` 都不请求），画框提示「点眼睛闭眼 · 点脸微笑 · 双击回正」，服务条显示「轻量数字人 · 浏览器渲染」，同样支持点眼/点脸/双击回正。**V2 大厅新增「数字人引擎」选择**：可切「标准版 · RealFaceXG 服务端实时口型」（支持拖拽转头，选择记忆在 `localStorage`，入座/重载生效；同一画布不能热切 WebGL2/2D，回大厅即可换），即使后端以 `--face-mode lite` 启动也会按需拉起服务端共享的 face worker（`POST /api/face/standard`，约 2–5 秒就绪，不改服务端默认 lite、不影响其他用户；高并发仍走默认 lite，标准版是每服务一个共享 worker，供体验/对照用）。`?face=standard`（单页初始 override，v1/v2 均可）、V2 大厅选标准版或 `WEREWOLF_FACE_MODE=standard`（整服）可回退原帧流；存档与 `--no-face` 互不影响（`--no-face` 时 V2 两张引擎卡禁用）
 - TTS 稳定性：文本清洗（去 emoji / 列表符号 / 箭头）、后台单飞预取队列（同一句只合成一次）、TTS 服务端非流式生成 + 时长/token 上限校验 + 重试/拆分、启动顺序预热开局旁白
+- **整局记录保存 + 接近实况回放（V2）**：每局自动保存完整记录到 `data/records/<sid>.json`（开局 `initial_state` + 每次 API 响应的 `events` 与公开 `state` 快照/`need` 帧，原子落盘；结束时补胜方/全员身份/轮数/时长/VIP 终态，另可 `GET /api/records/{sid}/download` 导出），实时 TTS 合成的 PCM 同步缓存到 `data/records/audio/<sid>/<事件id>.pcm` 作为原声。V2 大厅点「📼 回放」打开历史列表（时间、版式/人数、胜方、轮数、时长、事件/段数、VIP 是否揭晓），点「回放」即以原界面原流程重看整局：复用实时牌桌/数字人特写/口型/字幕/原声播放链路，跳过 AI 思考等待，按帧顺序播事件并用快照屏障更新 HUD/座位/阶段/投票/出局，**不会提前剧透死亡或投票结果**；带底部回放控制条：播放/暂停、上一段/下一段、拖动进度、从头重播、退出回放；播放中暂停同时冻结音频时钟与帧推进（继续后原声从暂停处接着播）。回放为只读（不能发言/投票/自爆，不显示操作 dock），播完显示只读结算与真实的 VIP/背锅侠结果（未揭晓时只显示进度说明）；支持 `?replay=<sid>` 直接打开（先停在初始牌桌，点播放开始）。回放语音优先读原声缓存，缺失的事件按记录中的角色/旁白音色按需补合成并回写缓存；TTS 关闭时回退按文本时长朗读。历史列表/回放仅 V2 提供，旧版 v1 与 WebXR 页面暂不提供回放入口
 - **流程顺序（预取不剧透）**：`/advance` 切片仍与语音播放并行预取，但前端把每个切片的 `state` 快照作为事件队列屏障，排在对应旁白/发言/投票/死亡事件之后，播完才应用到 HUD、座位存活态与身份卡（v1/v2、轮询与死亡事件均按序）；被放逐、夜里被刀、天亮死讯和阶段推进都等对应事件播到才显示，不会在听其他玩家发言时提前「死亡」
 - **AI 角色上下文隔离 + 首夜刀口去偏置**：`ai_ctx` 每次全新构造，只含公开信息 + 本人角色私有字段（狼队友/狼聊仅狼人、查验仅预言家、女巫/守卫仅本人）；审计线上首夜刀口命中预言家≈随机基线（16/90=17.8% vs 1/6=16.7%），并去掉「首夜总刀 1 号」的提示词与启发式座位号偏置（同分目标随机）
 - 规则引擎与 AI、TTS、数字人全部本机运行，无外部网络依赖
@@ -163,14 +164,18 @@ AIWerewolf/
 │   ├── test_wolf_nominate.py # 人类狼人先指刀 / AI 队友表态 / 恢复与切片
 │   ├── test_asr_fix.py       # ASR 术语校准：词典 / LLM 校验 / 读音护栏 / 超时回退
 │   ├── test_sheriff.py       # 带警长版型：竞选 / 退水 / 投票 / PK / 1.5 票 / 发言顺序 / 移交 / 警上自爆
+│   ├── test_records.py       # 完整对局记录：帧/事件/音频索引、列表/详情/导出、回放原声缓存与补合成
 │   ├── test_api.py           # aiohttp 进程内 API 集成测试
 │   ├── e2e_ui.mjs            # Playwright + 系统 Chrome 浏览器 E2E
 │   ├── e2e_v1_lite_stub.mjs  # V1 轻量数字人 E2E（desktop/mobile：假 TTS + lite 服务，出画/口型/手势/资源检查）
 │   ├── e2e_v2_lite_stub.mjs  # V2 轻量数字人 E2E（desktop/mobile：自起假 TTS + --face-mode lite）
 │   ├── e2e_v2_face_switch.mjs # V2 大厅引擎切换 E2E（lite→按需拉起标准版 worker→标准对局→重载记忆→切回 lite）
 │   ├── e2e_wolf_stub.mjs     # 人类狼人指刀与最终确认 UI E2E（v1/v2）
-│   └── e2e_sheriff_stub.mjs  # 带警长版型 UI E2E（v1/v2：上警→警上发言→退水→当选→警右顺序→白天发言）
+│   ├── e2e_sheriff_stub.mjs  # 带警长版型 UI E2E（v1/v2：上警→警上发言→退水→当选→警右顺序→白天发言）
+│   ├── e2e_records_stub.mjs  # V2 完整记录 + 回放 E2E（无 TTS stub：大厅列表/回放控制/只读结算/直达/退出/规则弹窗回归）
+│   └── e2e_records_tts_stub.mjs # V2 回放音频 E2E（假 TTS：PCM 原声流/数字人字幕/暂停冻结音频时钟/恢复/结算）
 ├── data/sessions/            # 对局存档
+├── data/records/            # 完整回放记录 <sid>.json + audio/<sid>/<ev_id>.pcm 原声缓存（新版本结束的对局自动生成）
 └── logs/                     # 运行日志与测试输出
 ```
 
@@ -188,6 +193,10 @@ AIWerewolf/
 | `POST /api/game/{sid}/explode` | 狼人自爆（人类存活狼人 + 白天发言阶段，含 AI 正在发言 / PK 发言时）：等锁打断，亮明身份出局 → 当天剩余发言与投票终止 → 直接进入黑夜；阶段不符 `409`、非狼人 `400` |
 | `POST /api/game/{sid}/vip-vote` | 赛后评选：`{target, scapegoat}` = 本局 VIP（玩得最好）+ 本局背锅侠（玩得最差），须为两个不同且非自己的合法座位；记录人类两票不阻塞——AI 的票在对局结束时已由后台线程池同时投出，若尚未全员投完返回 `status:"voting"`（`voted / total / human_voted` 进度，不公布票型），全部落定自动结算 `done`；未结束 / 非法 `400`、已提交或已完成 `409` |
 | `POST /api/game/{sid}/audio` | `{event: <id>}` → `audio/L16; rate=24000; channels=1` 流式 PCM |
+| `GET /api/records?limit=30` | 历史回放列表：仅已结束对局摘要（`sid`、`finished_at`、`board_name`/`board`、`player_count`、`winner`、`rounds`、`duration_ms`、`event_count`、`frames_count`、`vip_done`、`human{seat,name,char}`，按记录文件修改时间倒序；进行中记录不列出） |
+| `GET /api/records/{sid}` | 完整回放记录：`initial_state` + 每段 `frames[{seq, at, kind, events, need, state}]` + `audio{ev_id:{text,char}}` 语音索引 + 终局 `winner/players/vip_done`；缺失/非法 `sid` 404 |
+| `GET /api/records/{sid}/download` | 下载完整记录 JSON（`attachment; filename="werewolf-{sid}.json"`）；缺失 404 |
+| `POST /api/records/{sid}/audio` | 回放语音：`{event: <id>}` → 优先读 `data/records/audio/<sid>/<ev_id>.pcm` 实时原声；没有缓存时按记录文本与原角色音色补合成、原子写入缓存后返回 `audio/L16; rate=24000; channels=1` 流式 PCM；TTS 关闭 503、未知事件/未知角色 404/400 |
 | `POST /api/asr` | 语音识别 + 狼人杀术语校准：body 为 16 kHz 单声道 PCM16（或 WAV），可选 `?sid=` 带对局上下文（板子 / 阶段 / 存活座位）；返回 `{text（校准后，前端直接用）, raw, changed, source: llm/dict/none, engine, fixes: [{from,to}], elapsed_ms, duration}`；词典快路径「饮水→银水 / 冤家→预言家…」+ LLM 语境纠错（`llm.engine` 为 qwen / deepseek），超时或校验不过退回词典结果，不影响识别返回 |
 | `GET /rf/game-lite.js` | 轻量数字人浏览器 bundle（来自 `RealFaceXG/studio-v2/ui/game-lite.js`，no-cache） |
 | `GET /preview` / `WS /chat-frames` | 代理到 RealFaceXG face worker：standard 模式或 V2 用户经 `POST /api/face/standard` 拉起共享 worker 后可用；未拉起/off 返回 503 |
@@ -206,8 +215,13 @@ NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e
 NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_v2_lite_stub.mjs   # V2 页面 /v2/
 NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_v2_face_switch.mjs # V2 大厅切换轻量版/标准版（含按需 worker）
 
-# 1) 规则 / 隔离 / 流程 / API 集成（全量 15 个模块 209 例，秒级；含 test_sheriff）
-cd tests && /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python -W ignore -m unittest test_rules test_isolation test_game_flow test_boards_review test_api test_rules_edge test_vip test_busy test_slice test_audio_queue test_llm_fallback test_explode test_asr_fix test_wolf_nominate test_sheriff
+# 1) 规则 / 隔离 / 流程 / API / 记录回放集成（全量 16 个模块 221 例，秒级；含 test_sheriff、test_records）
+cd tests && /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python -W ignore -m unittest test_rules test_isolation test_game_flow test_boards_review test_api test_rules_edge test_vip test_busy test_slice test_audio_queue test_llm_fallback test_explode test_asr_fix test_wolf_nominate test_sheriff test_records
+
+# 1.1) 整局记录 + 回放 E2E（见脚本头注释；无 TTS 用 8198，带假 TTS 用 8197 + 8399）
+#   cd /Users/fxg/Documents/Newproj/2026/AIWerewolf && /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python server.py --port 8198 --stub --no-face --no-tts --no-asr
+#   NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_records_stub.mjs --base http://127.0.0.1:8198 --out docs/screenshots/records_stub
+#   NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_records_tts_stub.mjs --base http://127.0.0.1:8197 --tts-base http://127.0.0.1:8399 --out docs/screenshots/records_tts_stub
 
 # 2) 浏览器 E2E（stub 服务；Playwright 使用系统 Chrome）
 cd .. && /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python server.py --port 8098 --stub --no-face --no-tts --no-asr &

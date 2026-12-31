@@ -1,0 +1,175 @@
+{
+  "base": "http://127.0.0.1:8198",
+  "ok": true,
+  "checks": {
+    "rulesLobby": {
+      "visible": true,
+      "w": 700,
+      "h": 147
+    },
+    "modal": {
+      "itemCount": 7,
+      "dlHref": "../api/records/3a4d84e391f21fda/download",
+      "html": "狼人阵营胜利\n狼人胜\n2026-12-31 23:33 · 9 人局 · 预女猎 · 你扮演 2号 林知夏\n4 轮 · 时长 1 秒 · 60 条事件 · 54 段 · VIP 已揭晓\n▶ 回放\n导出"
+    },
+    "entered": {
+      "replay": {
+        "mode": true,
+        "sid": "3a4d84e391f21fda",
+        "frameIdx": 0,
+        "frameCount": 54,
+        "playing": true,
+        "paused": false,
+        "finished": false,
+        "eventCount": 60,
+        "audioState": "running",
+        "audioTime": 0.010666666666666666,
+        "view": "table",
+        "endShown": false
+      },
+      "barVisible": true,
+      "replayClass": true,
+      "title": "历史回放 · 9 人局 · 预女猎 · 你：2号 林知夏",
+      "progressText": "第 1 / 54 段 · 播放中 · 第1夜 · 狼人行动",
+      "hintHidden": true,
+      "explodeHidden": true,
+      "overlayHidden": true
+    },
+    "paused": {
+      "replay": {
+        "mode": true,
+        "sid": "3a4d84e391f21fda",
+        "frameIdx": 0,
+        "frameCount": 54,
+        "playing": true,
+        "paused": true,
+        "finished": false,
+        "eventCount": 60,
+        "audioState": "suspended",
+        "audioTime": 0.21333333333333335,
+        "view": "table",
+        "endShown": false
+      },
+      "toggle": "▶ 继续",
+      "progressText": "第 1 / 54 段 · 已暂停 · 第1夜 · 狼人行动",
+      "after750": {
+        "frameIdx": 0,
+        "paused": true,
+        "playing": true
+      }
+    },
+    "resumed": {
+      "replay": {
+        "mode": true,
+        "sid": "3a4d84e391f21fda",
+        "frameIdx": 0,
+        "frameCount": 54,
+        "playing": true,
+        "paused": false,
+        "finished": false,
+        "eventCount": 60,
+        "audioState": "suspended",
+        "audioTime": 0.21866666666666668,
+        "view": "table",
+        "endShown": false
+      },
+      "toggle": "⏸ 暂停"
+    },
+    "finished": {
+      "replay": {
+        "mode": true,
+        "sid": "3a4d84e391f21fda",
+        "frameIdx": 53,
+        "frameCount": 54,
+        "playing": false,
+        "paused": false,
+        "finished": true,
+        "eventCount": 60,
+        "audioState": "suspended",
+        "audioTime": 0.224,
+        "view": "table",
+        "endShown": true
+      },
+      "overlayShown": true,
+      "againText": "🔁 再看一遍",
+      "toggleText": "🔁 重播",
+      "progressText": "第 54 / 54 段 · 回放完成 · 游戏结束",
+      "vipDoneCards": 2,
+      "vipReplayNote": true,
+      "vipText": "📼 回放只读展示：以下为实时对局保存的赛后评选结果\n🏆 本局 VIP 评选结果\n本局 VIP：3号 糖糖（7 票）\n🏆 3号 糖糖\n7 票\n1号 苏禾\n1 票\n2号 林知夏\n1 票\n全体投票明细（9 人）\n1号 苏禾\n→\n3号 糖糖\n「这局发挥最出色。」\n2号 林知夏（你）\n→\n1号 苏禾\n「我认为这局他/她玩得最好」\n3号 糖糖\n→\n2号 林知夏\n「",
+      "title": "狼人阵营胜利"
+    },
+    "again": {
+      "replay": {
+        "mode": true,
+        "sid": "3a4d84e391f21fda",
+        "frameIdx": 0,
+        "frameCount": 54,
+        "playing": true,
+        "paused": false,
+        "finished": false,
+        "eventCount": 60,
+        "audioState": "running",
+        "audioTime": 0.6666666666666666,
+        "view": "table",
+        "endShown": false
+      }
+    },
+    "direct": {
+      "replay": {
+        "mode": true,
+        "sid": "3a4d84e391f21fda",
+        "frameIdx": -1,
+        "frameCount": 54,
+        "playing": false,
+        "paused": false,
+        "finished": false,
+        "eventCount": 60,
+        "audioState": null,
+        "audioTime": 0,
+        "view": "table",
+        "endShown": false
+      },
+      "hintVisible": true,
+      "toggleText": "▶ 播放",
+      "progressText": "准备就绪 · 共 54 段",
+      "url": "?replay=3a4d84e391f21fda",
+      "seats": 9
+    },
+    "directStarted": {
+      "replay": {
+        "mode": true,
+        "sid": "3a4d84e391f21fda",
+        "frameIdx": 0,
+        "frameCount": 54,
+        "playing": true,
+        "paused": false,
+        "finished": false,
+        "eventCount": 60,
+        "audioState": "running",
+        "audioTime": 0.010666666666666666,
+        "view": "table",
+        "endShown": false
+      },
+      "hintHidden": true
+    },
+    "exit": {
+      "search": "",
+      "lobbyActive": true,
+      "replayBarVisible": false,
+      "replayClass": false
+    }
+  },
+  "errors": [],
+  "samples": [],
+  "sid": "3a4d84e391f21fda",
+  "drive": {
+    "steps": 52,
+    "finished": true
+  },
+  "record": {
+    "frames": 54,
+    "events": 60,
+    "vip_done": true
+  }
+}

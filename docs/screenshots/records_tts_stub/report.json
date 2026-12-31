@@ -1,0 +1,159 @@
+{
+  "base": "http://127.0.0.1:8197",
+  "ttsBase": "http://127.0.0.1:8399",
+  "ok": true,
+  "checks": {
+    "direct": {
+      "replay": {
+        "mode": true,
+        "sid": "6cc7d425e3c2765e",
+        "frameIdx": -1,
+        "frameCount": 44,
+        "playing": false,
+        "paused": false,
+        "finished": false,
+        "eventCount": 53,
+        "audioState": null,
+        "audioTime": 0,
+        "view": "table",
+        "endShown": false
+      },
+      "hintVisible": true,
+      "title": "历史回放 · 9 人局 · 预女猎 · 你：2号 林知夏"
+    },
+    "playing": {
+      "mode": true,
+      "sid": "6cc7d425e3c2765e",
+      "frameIdx": 0,
+      "frameCount": 44,
+      "playing": true,
+      "paused": false,
+      "finished": false,
+      "eventCount": 53,
+      "audioState": "running",
+      "audioTime": 0.10133333333333333,
+      "view": "table",
+      "endShown": false
+    },
+    "speech": {
+      "replay": {
+        "mode": true,
+        "sid": "6cc7d425e3c2765e",
+        "frameIdx": 4,
+        "frameCount": 44,
+        "playing": true,
+        "paused": false,
+        "finished": false,
+        "eventCount": 53,
+        "audioState": "running",
+        "audioTime": 5.056,
+        "view": "face",
+        "endShown": false
+      },
+      "name": "苏禾",
+      "sub": "1号 · 电竞解说 · 正在发言",
+      "caption": "我是 1 号，好人。综合前面的发言，我觉得 2号 有点问题，他说话一直在回避重点，我先把他放进狼坑，后面看看有没有人对跳预言家。",
+      "capHidden": false,
+      "skipVisible": true
+    },
+    "paused": {
+      "before": {
+        "mode": true,
+        "sid": "6cc7d425e3c2765e",
+        "frameIdx": 4,
+        "frameCount": 44,
+        "playing": true,
+        "paused": true,
+        "finished": false,
+        "eventCount": 53,
+        "audioState": "suspended",
+        "audioTime": 5.472,
+        "view": "face",
+        "endShown": false
+      },
+      "after": {
+        "mode": true,
+        "sid": "6cc7d425e3c2765e",
+        "frameIdx": 4,
+        "frameCount": 44,
+        "playing": true,
+        "paused": true,
+        "finished": false,
+        "eventCount": 53,
+        "audioState": "suspended",
+        "audioTime": 5.472,
+        "view": "face",
+        "endShown": false
+      }
+    },
+    "resumed": {
+      "mode": true,
+      "sid": "6cc7d425e3c2765e",
+      "frameIdx": 4,
+      "frameCount": 44,
+      "playing": true,
+      "paused": false,
+      "finished": false,
+      "eventCount": 53,
+      "audioState": "running",
+      "audioTime": 5.978666666666666,
+      "view": "face",
+      "endShown": false
+    },
+    "finished": {
+      "replay": {
+        "mode": true,
+        "sid": "6cc7d425e3c2765e",
+        "frameIdx": 43,
+        "frameCount": 44,
+        "playing": false,
+        "paused": false,
+        "finished": true,
+        "eventCount": 53,
+        "audioState": "running",
+        "audioTime": 6.4,
+        "view": "table",
+        "endShown": true
+      },
+      "overlayShown": true,
+      "cardVisible": true,
+      "vipDoneCards": 2,
+      "vipReplayNote": true,
+      "againText": "🔁 再看一遍"
+    },
+    "audio": {
+      "responses": 9,
+      "all200": true,
+      "sample": [
+        {
+          "status": 200,
+          "bytes": 57600,
+          "ct": "audio/L16; rate=24000; channels=1"
+        },
+        {
+          "status": 200,
+          "bytes": 57600,
+          "ct": "audio/L16; rate=24000; channels=1"
+        },
+        {
+          "status": 200,
+          "bytes": 57600,
+          "ct": "audio/L16; rate=24000; channels=1"
+        },
+        {
+          "status": 200,
+          "bytes": 57600,
+          "ct": "audio/L16; rate=24000; channels=1"
+        }
+      ],
+      "ttsCalls": 77
+    }
+  },
+  "errors": [],
+  "sid": "6cc7d425e3c2765e",
+  "record": {
+    "frames": 44,
+    "events": 53,
+    "audioMeta": 43
+  }
+}

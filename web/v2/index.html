@@ -24,6 +24,7 @@
         <span class="dot-status" id="lobby-dot">连接中…</span>
       </div>
       <div class="top-actions">
+        <button class="rbtn" id="btn-records-lobby" type="button" title="查看已结束对局的完整回放">📼 回放</button>
         <button class="rbtn" id="btn-rules-lobby" type="button">规则</button>
         <a class="rbtn" href="../">旧版</a>
       </div>
@@ -209,17 +210,58 @@
       </div>
     </div>
 
-    <!-- ---------------- 规则弹窗 ---------------- -->
-    <div class="overlay" id="modal-rules" hidden>
-      <div class="rules-card">
-        <div class="rules-head">
-          <h2 id="rules-title">规则说明</h2>
-          <button class="ghost-btn" id="btn-rules-close" type="button">关闭</button>
-        </div>
-        <pre id="rules-text"></pre>
+    <!-- ---------------- 历史回放控制条 ---------------- -->
+    <div class="replay-bar" id="replay-bar" hidden>
+      <div class="rb-info">
+        <span class="rb-badge">📼 回放</span>
+        <span class="rb-title" id="replay-title">—</span>
+        <span class="rb-progress-text" id="replay-progress-text">准备中…</span>
+      </div>
+      <div class="rb-controls">
+        <button class="rbtn" id="replay-restart" type="button" title="从头重播">⏮ 重播</button>
+        <button class="rbtn" id="replay-prev" type="button" title="上一段">⏪ 上一段</button>
+        <button class="rbtn primary" id="replay-toggle" type="button" title="播放或暂停回放">▶ 播放</button>
+        <button class="rbtn" id="replay-next" type="button" title="下一段">下一段 ⏩</button>
+        <button class="rbtn" id="replay-exit" type="button" title="退出回放并返回大厅">✕ 退出回放</button>
+      </div>
+      <div class="rb-progress">
+        <input type="range" id="replay-progress" min="0" max="0" step="1" value="0" aria-label="回放进度">
       </div>
     </div>
+    <div class="replay-start-hint" id="replay-start-hint" hidden>
+      <b>📼 历史回放已就绪</b>
+      <span>点击底部「▶ 播放」开始回放</span>
+    </div>
+
   </section>
+
+  <!-- ---------------- 历史回放列表弹窗（大厅/牌桌都可打开，放在 screen 外层才能覆盖大厅） ---------------- -->
+  <div class="overlay" id="modal-records" hidden>
+    <div class="records-card">
+      <div class="records-head">
+        <div>
+          <h2>历史回放</h2>
+          <p class="records-sub">已结束的对局会自动完整保存；点击「回放」即可按接近实况的效果重看整局</p>
+        </div>
+        <div class="records-head-actions">
+          <button class="ghost-btn" id="btn-records-refresh" type="button">刷新</button>
+          <button class="ghost-btn" id="btn-records-close" type="button">关闭</button>
+        </div>
+      </div>
+      <div class="records-list" id="records-list"><div class="log-empty">加载中…</div></div>
+    </div>
+  </div>
+
+  <!-- ---------------- 规则弹窗 ---------------- -->
+  <div class="overlay" id="modal-rules" hidden>
+    <div class="rules-card">
+      <div class="rules-head">
+        <h2 id="rules-title">规则说明</h2>
+        <button class="ghost-btn" id="btn-rules-close" type="button">关闭</button>
+      </div>
+      <pre id="rules-text"></pre>
+    </div>
+  </div>
 
   <div class="toast" id="toast" hidden></div>
 </div>

@@ -58,6 +58,14 @@ class GameStore:
         self._busy_n: dict[str, int] = {}
         # 存档写入互斥：主线程（API 保存）与后台线程（赛后评选结算回调）可能同时落盘
         self._save_lock = threading.Lock()
+        # 完整对局记录（回放用）：与进行中会话分开存放，data/records/<sid>.json
+        base_dir = Path(SESSIONS_DIR)
+        self.records_dir = (base_dir.parent / "records") if base_dir.name == "sessions" else (base_dir / "records")
+        self.audio_cache_dir = self.records_dir / "audio"
+        self.records_dir.mkdir(parents=True, exist_ok=True)
+        self.audio_cache_dir.mkdir(parents=True, exist_ok=True)
+        self._record_lock = threading.Lock()
+        self._records: dict[str, dict] = {}
 
     def is_busy(self, sid: str) -> bool:
         return sid in self.busy
@@ -123,8 +131,8 @@ class GameStore:
         return self.games[sid]
 
     def attach(self, game: Game) -> Game:
-        """挂上赛后评选完成回调：后台线程把最后一张票结算成 done 后自动落盘。"""
-        game.on_vip_done = lambda: self.save(game)
+        """挂上赛后评选完成回调：后台线程把最后一张票结算成 done 后自动落盘，并更新回放终态。"""
+        game.on_vip_done = lambda: self._on_vip_done(game)
         return game
 
     def save(self, game: Game):
@@ -135,6 +143,178 @@ class GameStore:
             tmp = path.with_suffix(".tmp")
             tmp.write_text(payload, encoding="utf-8")
             tmp.replace(path)
+
+    # ------------------------------------------------------------------ 完整对局记录 / 回放
+    def record_path(self, sid: str) -> Path:
+        return self.records_dir / f"{sid}.json"
+
+    def audio_path(self, sid: str, ev_id: str) -> Path:
+        return self.audio_cache_dir / sid / f"{ev_id}.pcm"
+
+    def _write_record(self, rec: dict) -> None:
+        path = self.record_path(rec["sid"])
+        tmp = path.with_name(path.name + f".{time.time_ns()}.tmp")
+        tmp.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
+    def _load_record(self, sid: str) -> dict | None:
+        if sid in self._records:
+            return self._records[sid]
+        if not SID_RE.match(sid or ""):
+            return None
+        path = self.record_path(sid)
+        if not path.is_file():
+            return None
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning("读取对局记录失败 %s: %s", sid, exc)
+            return None
+        if not isinstance(rec, dict) or not isinstance(rec.get("frames"), list):
+            return None
+        self._records[sid] = rec
+        return rec
+
+    def init_record(self, game: Game, initial_state: dict | None = None) -> None:
+        """开局时创建完整回放记录：initial_state + 每个响应的 events 切片与公开状态快照。"""
+        sid = game.s["sid"]
+        s = game.s
+        board = game._board()
+        human = game.human()
+        created = float(s.get("created") or time.time())
+        rec = {
+            "version": 1,
+            "sid": sid,
+            "created": created,
+            "finished": False,
+            "finished_at": None,
+            "board": s.get("board"),
+            "board_name": board.get("name") or s.get("board"),
+            "engine": s.get("engine"),
+            "thinking": s.get("thinking"),
+            "player_count": len(s.get("players") or []),
+            "human": {"seat": human["seat"], "name": human["name"], "char": human["char"]},
+            "human_name": human["name"],
+            "human_char": human["char"],
+            "initial_state": initial_state if initial_state is not None else game.view(),
+            "frames": [],
+            "audio": {},
+            "last_event_id": 0,
+            "event_count": 0,
+            "rounds": s.get("round") or 1,
+            "winner": None,
+            "players": [],
+        }
+        with self._record_lock:
+            self._records[sid] = rec
+            self._write_record(rec)
+
+    def record_frame(self, game: Game, res: dict, kind: str = "advance") -> None:
+        """追加一帧（一次 API 响应的事件 + 状态屏障快照）；线程安全、原子落盘。"""
+        sid = game.s.get("sid")
+        if not sid:
+            return
+        state = res.get("state")
+        events = list(res.get("events") or [])
+        with self._record_lock:
+            rec = self._load_record(sid)
+            if rec is None:
+                return
+            last_id = int(rec.get("last_event_id") or 0)
+            new_events = [ev for ev in events if isinstance(ev, dict) and int(ev.get("id") or 0) > last_id]
+            if new_events:
+                last_id = max(int(ev.get("id") or 0) for ev in new_events)
+            frames = rec["frames"]
+            # 重复回调/状态未变化时不追加空帧（例如赛后投票完成回调与 /vip-vote 返回同一终态）
+            if not new_events and state is not None and frames and frames[-1].get("state") == state:
+                return
+            if state is None:
+                state = game.view()
+            frame = {
+                "seq": len(frames) + 1,
+                "at": round(time.time(), 3),
+                "kind": kind,
+                "events": new_events,
+                "need": res.get("need"),
+                "state": state,
+            }
+            frames.append(frame)
+            rec["last_event_id"] = last_id
+            rec["event_count"] = int(rec.get("event_count") or 0) + len(new_events)
+            rec["rounds"] = max(int(rec.get("rounds") or 1), int(state.get("round") or 1))
+            for ev in new_events:
+                etype = ev.get("type")
+                if etype in ("narrator", "speech") and ev.get("text"):
+                    rec.setdefault("audio", {})[str(ev["id"])] = {
+                        "text": ev["text"],
+                        "char": ev.get("char") or ("__narrator__" if etype == "narrator" else None),
+                    }
+            if state.get("finished"):
+                if not rec.get("finished_at"):
+                    rec["finished_at"] = round(time.time(), 3)
+                rec["finished"] = True
+                rec["winner"] = state.get("winner")
+                rec["rounds"] = int(state.get("round") or rec.get("rounds") or 1)
+                rec["duration_ms"] = max(0, int((rec["finished_at"] - float(rec.get("created") or rec["finished_at"])) * 1000))
+                rec["players"] = [{
+                    "seat": p["seat"], "name": p["name"], "char": p["char"], "human": bool(p.get("human")),
+                    "role": p.get("role"), "alive": bool(p.get("alive")),
+                } for p in game.s.get("players", [])]
+            vip = state.get("vip")
+            if isinstance(vip, dict) and vip.get("status") == "done":
+                rec["vip_done"] = True
+            self._write_record(rec)
+
+    def record_state(self, game: Game, kind: str = "vip") -> None:
+        self.record_frame(game, {"events": [], "need": game.s.get("need"), "state": game.view()}, kind)
+
+    def _on_vip_done(self, game: Game) -> None:
+        try:
+            self.record_state(game, "vip")
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning("赛后评选写回放记录失败 %s: %s", game.s.get("sid"), exc)
+        self.save(game)
+
+    def list_records(self, limit: int = 30) -> list[dict]:
+        items = []
+        try:
+            paths = sorted(self.records_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        except OSError:
+            paths = []
+        for path in paths:
+            if not SID_RE.match(path.stem):
+                continue
+            try:
+                rec = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            if not rec.get("finished"):
+                continue
+            items.append({
+                "sid": rec.get("sid"),
+                "created": rec.get("created"),
+                "finished_at": rec.get("finished_at"),
+                "board": rec.get("board"),
+                "board_name": rec.get("board_name") or rec.get("board"),
+                "player_count": rec.get("player_count") or len(rec.get("players") or []),
+                "human": rec.get("human"),
+                "winner": rec.get("winner"),
+                "rounds": rec.get("rounds"),
+                "duration_ms": rec.get("duration_ms"),
+                "event_count": rec.get("event_count") or 0,
+                "frame_count": len(rec.get("frames") or []),
+                "vip_done": bool(rec.get("vip_done")),
+                "size": path.stat().st_size,
+            })
+            if len(items) >= max(1, limit):
+                break
+        return items
+
+    def get_record(self, sid: str) -> dict | None:
+        if not SID_RE.match(sid or ""):
+            return None
+        with self._record_lock:
+            return self._load_record(sid)
 
 
 class AudioJob:
@@ -167,7 +347,25 @@ class AudioJobs:
         self._queue: deque[AudioJob] = deque()
         self._jobs: dict[str, dict[str, AudioJob]] = {}
         self._stopped = False
+        self._cache_dir: Path | None = None
         self._thread = threading.Thread(target=self._run, name="tts-worker", daemon=True)
+
+    def set_cache_dir(self, path):
+        """实时对局合成的 PCM 同步落盘缓存，回放时可直接复用原声，无需重新合成。"""
+        self._cache_dir = Path(path)
+        self._cache_dir.mkdir(parents=True, exist_ok=True)
+
+    def release(self, sid: str, ev_id: str, job: AudioJob | None = None):
+        """回放一次性单飞任务完成后释放内存条目（PCM 已由调用方写入磁盘缓存）。"""
+        with self._cond:
+            per = self._jobs.get(sid)
+            if not per:
+                return
+            cur = per.get(ev_id)
+            if cur is not None and (job is None or cur is job) and cur.state in ("done", "error", "dropped"):
+                per.pop(ev_id, None)
+            if not per:
+                self._jobs.pop(sid, None)
 
     def start(self):
         self._thread.start()
@@ -280,6 +478,15 @@ class AudioJobs:
                     job.state = "error"
                     job.error = err
                 else:
+                    if self._cache_dir is not None and SID_RE.match(job.sid or ""):
+                        try:
+                            d = self._cache_dir / job.sid
+                            d.mkdir(parents=True, exist_ok=True)
+                            tmp = d / f".{job.ev_id}.{time.time_ns()}.tmp"
+                            tmp.write_bytes(pcm)
+                            tmp.replace(d / f"{job.ev_id}.pcm")
+                        except Exception as exc:  # noqa: BLE001
+                            LOG.warning("缓存 TTS 音频失败 %s ev%s: %s", job.sid, job.ev_id, exc)
                     job.state = "done"
                     job.pcm = pcm
                 job.event.set()
@@ -588,6 +795,7 @@ async def api_new_game(request):
                                        thinking=thinking)
     except GameError as exc:
         return err(str(exc))
+    initial_state = game.view()
     try:
         # 切片协议：开局只生成「第 1 夜，天黑请闭眼」这一步就立刻返回（more=True），
         # 后面的夜间行动由前端循环 POST /advance 一片片拉取并边生成边播放
@@ -597,6 +805,11 @@ async def api_new_game(request):
         return err(f"开局失败：{exc}", 500)
     app["store"].games[sid] = app["store"].attach(game)
     app["store"].save(game)
+    try:
+        store.init_record(game, initial_state)
+        store.record_frame(game, res, "new")
+    except Exception as exc:  # noqa: BLE001
+        LOG.warning("写入对局记录失败 %s: %s", sid, exc)
     schedule_prefetch(app, sid, res["events"])
     return ok({"sid": sid, **res, "busy": False})
 
@@ -650,6 +863,10 @@ async def api_advance(request):
                     LOG.exception("advance failed")
                     return err(f"推进失败：{exc}", 500)
                 store.save(game)
+                try:
+                    store.record_frame(game, res, "advance")
+                except Exception as exc:  # noqa: BLE001
+                    LOG.warning("写入对局记录失败 %s: %s", sid, exc)
                 schedule_prefetch(request.app, sid, res["events"])
                 return ok({"sid": sid, **res, "busy": False})
             return ok({"sid": sid, "events": [], "need": game.s["need"], "state": game.view(),
@@ -690,6 +907,10 @@ async def api_action(request):
                 LOG.exception("action failed")
                 return err(f"操作失败：{exc}", 500)
             store.save(game)
+            try:
+                store.record_frame(game, res, "action")
+            except Exception as exc:  # noqa: BLE001
+                LOG.warning("写入对局记录失败 %s: %s", sid, exc)
             schedule_prefetch(request.app, sid, res["events"])
             return ok({"sid": sid, **res, "busy": False})
     finally:
@@ -721,6 +942,10 @@ async def api_explode(request):
                 LOG.exception("explode failed")
                 return err(f"自爆失败：{exc}", 500)
             store.save(game)
+            try:
+                store.record_frame(game, res, "explode")
+            except Exception as exc:  # noqa: BLE001
+                LOG.warning("写入对局记录失败 %s: %s", sid, exc)
             schedule_prefetch(request.app, sid, res["events"])
             return ok({"sid": sid, **res, "busy": False})
     finally:
@@ -758,6 +983,10 @@ async def api_vip_vote(request):
                 LOG.exception("vip vote failed")
                 return err(f"赛后评选失败：{exc}", 500)
             store.save(game)
+            try:
+                store.record_frame(game, {"events": [], "need": game.s["need"], "state": view}, "vip")
+            except Exception as exc:  # noqa: BLE001
+                LOG.warning("写入对局记录失败 %s: %s", sid, exc)
             return ok({"sid": sid, "events": [], "need": game.s["need"], "state": view, "busy": False})
     finally:
         store.unmark_busy(sid)
@@ -874,6 +1103,126 @@ async def api_audio(request):
     return resp
 
 
+# ---------------------------------------------------------------------- 完整记录 / 回放 API
+async def api_records_list(request):
+    """历史回放列表：只列出已结束且有完整记录的局，按最近结束排序。"""
+    store: GameStore = request.app["store"]
+    try:
+        limit = int(request.query.get("limit", "30"))
+    except (TypeError, ValueError):
+        limit = 30
+    limit = max(1, min(limit, 100))
+    records = await asyncio.to_thread(store.list_records, limit)
+    return ok({"records": records})
+
+
+async def api_record_get(request):
+    """取整局回放记录（含 initial_state、带事件与状态快照的 frames、音频文本索引）。"""
+    sid = request.match_info["sid"]
+    rec = await asyncio.to_thread(request.app["store"].get_record, sid)
+    if rec is None:
+        return err("回放记录不存在或尚未保存", 404)
+    return ok(rec)
+
+
+async def api_record_download(request):
+    """导出回放记录 JSON 文件，便于归档/分享。"""
+    sid = request.match_info["sid"]
+    store: GameStore = request.app["store"]
+    rec = await asyncio.to_thread(store.get_record, sid)
+    if rec is None:
+        return err("回放记录不存在或尚未保存", 404)
+    body = json.dumps(rec, ensure_ascii=False, indent=2)
+    return web.Response(text=body, content_type="application/json", headers={
+        "Content-Disposition": f'attachment; filename="werewolf-{sid}.json"',
+        "Cache-Control": "no-store",
+    })
+
+
+async def api_record_audio(request):
+    """回放语音：优先读实时对局期间落盘的原声 PCM；缺失时按记录文本用同一音色补合成并缓存。"""
+    sid = request.match_info["sid"]
+    app = request.app
+    store: GameStore = app["store"]
+    if not app["tts_enabled"]:
+        return err("语音服务未启用", 503)
+    rec = await asyncio.to_thread(store.get_record, sid)
+    if rec is None:
+        return err("回放记录不存在", 404)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return err("请求格式无效")
+    ev_id = str(body.get("event")) if isinstance(body, dict) and body.get("event") is not None else None
+    if not ev_id:
+        return err("没有找到对应的语音事件", 404)
+    info = (rec.get("audio") or {}).get(ev_id)
+    if not isinstance(info, dict) or not info.get("text"):
+        return err("没有找到对应的语音事件", 404)
+    text = tts_text(info["text"])
+    char = info.get("char")
+    if char == "__narrator__":
+        voice = roster.NARRATOR_VOICE
+    else:
+        c = roster.BY_ID.get(char or "")
+        if not c:
+            return err("未知角色", 400)
+        voice = c["voice"]
+    if not text:
+        return err("语音文本为空", 502)
+    cache = store.audio_path(sid, ev_id)
+    pcm = b""
+    if cache.is_file():
+        try:
+            pcm = cache.read_bytes()
+        except OSError:
+            pcm = b""
+    if not pcm:
+        jobs: AudioJobs = app["audio_jobs"]
+        job = None
+        # 每个事件独立单飞队列，避免回放预取后一个事件时把前一个 pending 任务挤掉
+        job_sid = f"rec:{sid}:{ev_id}"
+        for attempt in range(6):
+            job = jobs.ensure(job_sid, ev_id, text, voice, promote=(attempt == 0))
+            while not job.event.is_set():
+                await asyncio.sleep(0.03)
+                if request.transport is None or request.transport.is_closing():
+                    return err("客户端已断开", 499)
+            if job.state == "done":
+                break
+            if job.state == "dropped":
+                continue
+            LOG.warning("回放 TTS 合成失败 %s ev%s: %s", sid, ev_id, job.error)
+            return err(f"语音合成失败：{job.error or '未知错误'}", 502)
+        if job is None or job.state != "done":
+            return err("语音合成被中断，请重试", 502)
+        pcm = job.pcm
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache.with_name(f".{ev_id}.{time.time_ns()}.tmp")
+            tmp.write_bytes(pcm)
+            tmp.replace(cache)
+        except OSError as exc:
+            LOG.warning("缓存回放音频失败 %s ev%s: %s", sid, ev_id, exc)
+        jobs.release(job_sid, ev_id, job)
+    resp = web.StreamResponse(status=200, headers={
+        "Content-Type": "audio/L16; rate=24000; channels=1",
+        "Cache-Control": "no-store",
+        "X-Accel-Buffering": "no",
+        "X-TTS-Chars": str(len(text)),
+        "X-TTS-Bytes": str(len(pcm)),
+        "Content-Length": str(len(pcm)),
+    })
+    try:
+        await resp.prepare(request)
+        for i in range(0, len(pcm), 32768):
+            await resp.write(pcm[i:i + 32768])
+        await resp.write_eof()
+    except (ConnectionResetError, asyncio.CancelledError, RuntimeError, OSError):
+        pass
+    return resp
+
+
 # ---------------------------------------------------------------------- RealFaceXG 代理
 async def proxy_preview(request):
     face: FaceWorker = request.app["face"]
@@ -945,6 +1294,7 @@ async def proxy_chat_frames(request):
 async def on_startup(app):
     app["http"] = ClientSession()
     app["store"] = GameStore(app["llm_client"], app.get("llm_engines") or {})
+    app["audio_jobs"].set_cache_dir(app["store"].audio_cache_dir)
     face: FaceWorker = app["face"]
     if face.needs_worker:
         await asyncio.to_thread(face.start)
@@ -1042,6 +1392,10 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app.router.add_post("/api/game/{sid}/explode", api_explode)
     app.router.add_post("/api/game/{sid}/vip-vote", api_vip_vote)
     app.router.add_post("/api/game/{sid}/audio", api_audio)
+    app.router.add_get("/api/records", api_records_list)
+    app.router.add_get("/api/records/{sid}", api_record_get)
+    app.router.add_get("/api/records/{sid}/download", api_record_download)
+    app.router.add_post("/api/records/{sid}/audio", api_record_audio)
     app.router.add_post("/api/asr", api_asr)
     return app
 
