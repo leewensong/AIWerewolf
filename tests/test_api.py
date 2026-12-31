@@ -143,6 +143,7 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertEqual(len(meta["characters"]), 12)
         self.assertEqual(meta["board"]["players"], 9)
         self.assertEqual(meta["ai_mode"], "stub")
+        self.assertEqual(meta["human_speech_max"], 600)
         self.assertTrue(meta["rules_md"])
         c = meta["characters"][0]
         for key in ("id", "name", "age", "gender", "job", "tagline", "persona", "style", "portrait", "thumb"):

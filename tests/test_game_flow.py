@@ -99,6 +99,62 @@ class TestGameFlow(unittest.TestCase):
         g.submit({"text": "我是好人，先听大家说。", "version": version})
         self.assertGreater(g.s["version"], version)
 
+    def test_human_speech_limit_raised_while_ai_stays_200(self):
+        """人类发言上限 600（输入 need.max / 提交校验 / 旧存档迁移），AI 仍 200 字。"""
+        from engine import rules
+        from engine.ai import clean_speech
+        from engine.game import GameError
+
+        self.assertEqual(rules.MAX_SPEECH_CHARS, 200)
+        self.assertEqual(rules.MAX_HUMAN_SPEECH_CHARS, 600)
+        # AI 输出清洗上限仍为 200
+        ai_cut = clean_speech("字" * 500)
+        self.assertTrue(ai_cut.startswith("字" * 200))
+        self.assertLessEqual(len(ai_cut), 201)  # 200 字 + 截断省略号
+
+        g = Game.new("human600", "shenwan", seed=7, ai=LocalAI(llm=None))
+        g.advance()
+        while not g.s["finished"] and not (g.s["need"] and g.s["need"]["type"] == "speak"):
+            act = auto_action(g)
+            act["version"] = g.s["version"]
+            g.submit(act)
+        self.assertEqual(g.s["need"]["type"], "speak")
+        self.assertEqual(g.s["need"]["max"], 600)
+        self.assertEqual(g.s["need"]["min"], 10)
+
+        # 旧存档里 need.max 仍是旧 200：restore 时迁移为 600
+        legacy = json.loads(json.dumps(g.snapshot()))
+        legacy["need"]["max"] = 200
+        g_old = Game.restore(legacy, llm=None)
+        self.assertEqual(g_old.s["need"]["max"], 600)
+
+        seat = g.s["need"]["seat"]
+        version = g.s["version"]
+        # 超过 600 字明确拒绝，且不推进状态/版本
+        need0 = dict(g.s["need"])
+        with self.assertRaises(GameError) as cm:
+            g.submit({"text": "字" * 601, "version": version})
+        self.assertIn("600", str(cm.exception))
+        self.assertEqual(g.s["version"], version)
+        self.assertEqual(g.s["need"], need0)
+        # 300 字（原 200 上限会被截断）完整通过
+        long_text = "我是一段很长的发言。" * 30
+        self.assertGreater(len(long_text), 200)
+        res = g.submit({"text": long_text, "version": version})
+        ev = next(e for e in res["events"] if e["type"] == "speech" and e.get("seat") == seat)
+        self.assertEqual(len(ev["text"]), len(long_text))
+
+        # 600 字整好可以发（另开一局走到人类发言）
+        g3 = Game.new("human600b", "shenwan", seed=7, ai=LocalAI(llm=None))
+        g3.advance()
+        while not g3.s["finished"] and not (g3.s["need"] and g3.s["need"]["type"] == "speak"):
+            act = auto_action(g3)
+            act["version"] = g3.s["version"]
+            g3.submit(act)
+        self.assertEqual(g3.s["need"]["type"], "speak")
+        res3 = g3.submit({"text": "好" * 600, "version": g3.s["version"]})
+        self.assertTrue(any(e["type"] == "speech" and len(e.get("text", "")) == 600 for e in res3["events"]))
+
     def test_events_cover_all_public_types(self):
         types = set()
         for seed in range(25):

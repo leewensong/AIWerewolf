@@ -1551,6 +1551,7 @@ function renderMeCard() {
 }
 
 // ------------------------------ 发言草稿（可提前编辑，但未到回合不能发） ------------------------------
+function humanSpeechMax() { return (meta && Number(meta.human_speech_max)) || 600; }
 function draftKey() { return `ww_draft_${sid || ''}`; }
 
 function loadDraft() {
@@ -1571,9 +1572,10 @@ function renderDraftBox() {
     && $('#screen-game') && $('#screen-game').classList.contains('active'));
   wrap.hidden = !show;
   const el = $('#draft-input');
-  if (el && el.value !== speakDraft) el.value = speakDraft;
+  const hmax = humanSpeechMax();
+  if (el) { el.maxLength = hmax; if (el.value !== speakDraft) el.value = speakDraft; }
   const c = $('#draft-counter');
-  if (c) c.textContent = `${[...(speakDraft || '')].length} / 200`;
+  if (c) c.textContent = `${[...(speakDraft || '')].length} / ${hmax}`;
 }
 
 // ------------------------------ 语音输入（ASR：录音 → 16k PCM → api/asr） ------------------------------
@@ -1677,7 +1679,7 @@ async function toggleMic(input, max, refresh) {
       const text = String(data.text || '').trim();
       if (!text) { toast('没有听清你的话，请再说一次', true); return; }
       const fixTxt = asrFixText(data.fixes);
-      const merged = appendSpeechText((input && input.isConnected) ? input.value : speakDraft, text, max || 200);
+      const merged = appendSpeechText((input && input.isConnected) ? input.value : speakDraft, text, max || humanSpeechMax());
       speakDraft = merged;
       persistDraft();
       if (input && input.isConnected) { input.value = merged; if (refresh) refresh(); }
@@ -1838,7 +1840,7 @@ function renderNeed(n) {
 }
 
 function renderSpeakNeed(n) {
-  const max = n.max || 200;
+  const max = n.max || humanSpeechMax();
   const min = n.min || 10;
   const descMap = {
     speech: '结合前面的发言与你的身份，说出你的判断。',
@@ -2640,7 +2642,7 @@ async function init() {
     draftEl.addEventListener('input', () => {
       speakDraft = draftEl.value;
       const c = $('#draft-counter');
-      if (c) c.textContent = `${[...speakDraft].length} / 200`;
+      if (c) c.textContent = `${[...speakDraft].length} / ${humanSpeechMax()}`;
       persistDraft();
     });
   }

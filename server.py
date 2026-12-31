@@ -634,6 +634,7 @@ async def api_meta(request):
         "thinking_options": THINKING_LEVELS,
         "default_thinking": DEFAULT_THINKING,
         "asr_enabled": bool(request.app["asr"].enabled),
+        "human_speech_max": rules.MAX_HUMAN_SPEECH_CHARS,
     })
 
 

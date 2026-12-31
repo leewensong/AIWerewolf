@@ -21,7 +21,7 @@ from . import rules
 from .ai import LocalAI, clean_speech, is_explode_text, summarize
 from .llm import DEFAULT_ENGINE
 from .roster import BY_ID, select_ai_lineup
-from .rules import MAX_SPEECH_CHARS, ROLES
+from .rules import MAX_HUMAN_SPEECH_CHARS, MAX_SPEECH_CHARS, ROLES
 
 LOG = logging.getLogger(__name__)
 
@@ -777,7 +777,7 @@ class Game:
                 "type": "speak", "kind": "sheriff", "seat": seat,
                 "order": list(order), "index": sp["cursor"],
                 "prompt": f"警长竞选：轮到你（{seat}号）做警上发言",
-                "min": 10, "max": MAX_SPEECH_CHARS,
+                "min": 10, "max": MAX_HUMAN_SPEECH_CHARS,
             }
             return
         if not self._llm_ok():
@@ -928,7 +928,7 @@ class Game:
             s["need"] = {
                 "type": "speak", "kind": "sheriff_pk", "seat": seat,
                 "prompt": "警长竞选平票 PK：轮到你做 PK 发言",
-                "min": 10, "max": MAX_SPEECH_CHARS,
+                "min": 10, "max": MAX_HUMAN_SPEECH_CHARS,
             }
             return
         if not self._llm_ok():
@@ -1256,7 +1256,7 @@ class Game:
             self.s["need"] = {
                 "type": "speak", "kind": "last_words", "seat": seat,
                 "prompt": "你已出局，请发表遗言",
-                "min": 10, "max": MAX_SPEECH_CHARS,
+                "min": 10, "max": MAX_HUMAN_SPEECH_CHARS,
             }
             return
         if not self._llm_ok():
@@ -1310,7 +1310,7 @@ class Game:
                 "type": "speak", "kind": "speech", "seat": seat,
                 "order": order, "index": ds["cursor"],
                 "prompt": f"轮到你（{seat}号）发言",
-                "min": 10, "max": MAX_SPEECH_CHARS,
+                "min": 10, "max": MAX_HUMAN_SPEECH_CHARS,
             }
             return
         if not self._llm_ok():
@@ -1456,7 +1456,7 @@ class Game:
             self.s["need"] = {
                 "type": "speak", "kind": "pk", "seat": seat,
                 "prompt": "平票 PK：轮到你做 PK 发言",
-                "min": 10, "max": MAX_SPEECH_CHARS,
+                "min": 10, "max": MAX_HUMAN_SPEECH_CHARS,
             }
             return
         if not self._llm_ok():
@@ -1806,11 +1806,12 @@ class Game:
         text = action.get("text")
         if not isinstance(text, str):
             raise GameError("请输入发言内容")
-        text = clean_speech(text.strip(), MAX_SPEECH_CHARS)
+        # 人类发言允许比 AI 更长（默认 600 字）；先完整清洗不截断，再按上限校验，避免超长内容被静默截短
+        text = clean_speech(text.strip(), 100000)
         if len(text) < 2:
             raise GameError("发言内容太短了")
-        if len(text) > MAX_SPEECH_CHARS:
-            raise GameError(f"发言不能超过 {MAX_SPEECH_CHARS} 字")
+        if len(text) > MAX_HUMAN_SPEECH_CHARS:
+            raise GameError(f"发言不能超过 {MAX_HUMAN_SPEECH_CHARS} 字")
         seat = need["seat"]
         p = self.player(seat)
         if not p["alive"] and need["kind"] not in ("last_words", "sheriff", "sheriff_pk"):
@@ -2590,4 +2591,8 @@ class Game:
         _ns = state.get("night_state")
         if isinstance(_ns, dict) and isinstance(_ns.get("wolf_votes"), dict):
             _ns["wolf_votes"] = _int_keys(_ns["wolf_votes"])
+        # 兼容旧存档：待人类发言的 need.max 仍是旧 200，读档时迁移到当前人类发言上限
+        _need = state.get("need")
+        if isinstance(_need, dict) and _need.get("type") == "speak":
+            _need["max"] = MAX_HUMAN_SPEECH_CHARS
         return cls(state, llm=llm)

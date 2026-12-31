@@ -25,6 +25,7 @@ const asset = (p) => `../${String(p || '').replace(/^\.?\//, '')}`;
 
 // ------------------------------ 全局状态 ------------------------------
 let meta = null;
+const humanSpeechMax = () => (meta && Number(meta.human_speech_max)) || 600;
 let health = null;
 let sid = null;
 let state = null;
@@ -2267,7 +2268,7 @@ function renderSpeakNeed(n) {
     sheriff_pk: '警长竞选平票 PK：简短有力地说明为什么该选你当警长。',
   };
   const min = n.min || 10;
-  const max = n.max || 200;
+  const max = n.max || humanSpeechMax();
   loadDraft();
   const ta = $('#speak-input');
   ta.maxLength = max;
@@ -2293,7 +2294,7 @@ function renderSpeakNeed(n) {
 function updateComposeUI() {
   const ta = $('#speak-input');
   if (!ta) return;
-  const max = (speakNeed && speakNeed.max) || 200;
+  const max = (speakNeed && speakNeed.max) || humanSpeechMax();
   const min = (speakNeed && speakNeed.min) || 10;
   const len = [...ta.value.trim()].length;
   const c = $('#speak-counter');
@@ -2335,7 +2336,7 @@ function setComposeOpen(open) {
 
 function onSpeechText(text, meta) {
   if (!speakNeed) return;
-  const max = speakNeed.max || 200;
+  const max = speakNeed.max || humanSpeechMax();
   const min = speakNeed.min || 10;
   const t = [...String(text || '').trim()].slice(0, max).join('');
   if (!t) return;
@@ -2377,7 +2378,7 @@ function onSendSpeak() {
     ? ($('#speak-input')?.value || '')
     : ($('#transcript-text')?.textContent || speakTranscript)).trim();
   const min = speakNeed.min || 10;
-  const max = speakNeed.max || 200;
+  const max = speakNeed.max || humanSpeechMax();
   const len = [...text].length;
   if (len < min) { toast(`至少 ${min} 个字：可以点「重说」，或打开键盘补充`, true, 2600); return; }
   if (len > max) { toast(`最多 ${max} 个字，请精简一下`, true, 2600); return; }

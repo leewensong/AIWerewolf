@@ -482,7 +482,7 @@ class TestFlowBasics(unittest.TestCase):
         with self.assertRaises(GameError):
             submit(g, {"text": "   "})
         with self.assertRaises(GameError):
-            submit(g, {"text": "啊" * 500})
+            submit(g, {"text": "啊" * 601})
         res = submit(g, {"text": "9号：我是好人，我怀疑 1 号。"})
         mine = [e for e in res["events"] if e["type"] == "speech" and e["mine"]]
         self.assertEqual(len(mine), 1)

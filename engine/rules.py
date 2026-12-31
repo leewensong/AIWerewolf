@@ -245,7 +245,8 @@ EXPLODE_ENABLED = True          # 狼人白天发言阶段可以自爆（亮明�
 SHERIFF_ENABLED = True          # 版型 sheriff=True 时，第 1 天进行警长竞选（上警 / 警徽）
 SHERIFF_VOTE_WEIGHT = 1.5       # 警长在放逐投票 / PK 投票中的票权
 PK_ENABLED = True
-MAX_SPEECH_CHARS = 200
+MAX_SPEECH_CHARS = 200          # AI 单次发言输出上限（提示词按 60–150 字目标要求，超长截断）
+MAX_HUMAN_SPEECH_CHARS = 600    # 人类玩家单次发言上限（V1/V2/XR 输入框与后端校验统一由 need.max / meta 下发）
 
 CAUSE_NAMES = {
     "wolf": "被狼人袭击",
