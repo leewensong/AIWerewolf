@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05070f">
+  <title>AI 狼人杀 · WebXR 沉浸版</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../static/style.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="xr-page">
+<div id="app">
+  <!-- ============================== 选角大厅 ============================== -->
+  <section id="screen-lobby" class="screen active">
+    <div class="lobby-bg xr-lobby-bg"></div>
+    <div class="lobby-shell">
+      <div class="lobby-deck">
+        <aside class="lobby-side">
+          <div class="side-brand">
+            <div class="brand-mark">狼</div>
+            <div class="lobby-title">
+              <h1>AI 狼人杀 <span class="xr-title-badge">WebXR</span></h1>
+              <p id="lobby-sub">1 名玩家 + AI 玩家 · WebXR 沉浸牌桌 · 实时数字人 · 多版型可选</p>
+            </div>
+          </div>
+
+          <nav class="lobby-nav" role="tablist" aria-label="大厅设置">
+            <button type="button" class="lobby-nav-btn active" id="tab-char" data-lobby-tab="char" role="tab" aria-selected="true" aria-controls="pane-char">
+              <span class="nav-num">01</span>
+              <span class="nav-body"><b>选择人物</b><small id="nav-char-val">—</small></span>
+              <span class="nav-chev" aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="lobby-nav-btn" id="tab-board" data-lobby-tab="board" role="tab" aria-selected="false" aria-controls="pane-board">
+              <span class="nav-num">02</span>
+              <span class="nav-body"><b>选择版型</b><small id="nav-board-val">—</small></span>
+              <span class="nav-chev" aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="lobby-nav-btn" id="tab-adv" data-lobby-tab="adv" role="tab" aria-selected="false" aria-controls="pane-adv">
+              <span class="nav-num">03</span>
+              <span class="nav-body"><b>高级设置</b><small id="nav-adv-val">—</small></span>
+              <span class="nav-chev" aria-hidden="true">›</span>
+            </button>
+          </nav>
+
+          <div class="side-picked" aria-hidden="true">
+            <img id="side-picked-img" alt="">
+            <div class="sp-text">
+              <div class="sp-name" id="side-picked-name">—</div>
+              <div class="sp-meta" id="side-picked-meta">—</div>
+            </div>
+          </div>
+
+          <div class="side-foot">
+            <div class="picked lg-sr" id="picked-preview" aria-live="polite"></div>
+            <button class="primary-btn lg-cta" id="btn-start" type="button" disabled>入座开局</button>
+            <p class="lg-note">1 名玩家 · 其余席位由 AI 玩家补位</p>
+          </div>
+        </aside>
+
+        <main class="lobby-main" id="lobby-panel">
+          <div class="lobby-main-head">
+            <div class="lobby-crumb"><span>选角大厅</span><i>/</i><b id="lobby-crumb-title">选择人物</b></div>
+            <div class="lobby-head-actions">
+              <a class="ghost-btn" href="../">← 经典 v1</a>
+              <a class="ghost-btn" href="../v2/">✨ 新版 UI</a>
+              <button class="ghost-btn" id="btn-rules-lobby" type="button">规则说明</button>
+            </div>
+          </div>
+
+          <div class="lobby-stage">
+            <section class="lobby-pane active" id="pane-char" data-pane="char" role="tabpanel" aria-labelledby="tab-char">
+              <div class="pane-top">
+                <div class="pane-head">
+                  <div class="pane-title">
+                    <span class="lg-kicker">选择人物</span>
+                    <span class="lg-hint" id="lobby-count">左右滑动选人 · 12 位</span>
+                  </div>
+                  <div class="lg-pos">
+                    <button type="button" class="lg-arrow" id="char-prev" aria-label="上一位人物">‹</button>
+                    <span class="lg-counter" id="char-counter">01 / 12</span>
+                    <button type="button" class="lg-arrow" id="char-next" aria-label="下一位人物">›</button>
+                  </div>
+                </div>
+                <div class="lg-viewport char-strip" id="char-viewport" tabindex="0" aria-label="可选人物图标，可左右滑动">
+                  <div class="char-grid lg-track" id="char-grid" role="listbox" aria-label="选择你的形象"></div>
+                </div>
+              </div>
+              <div class="char-hero" id="char-caption">
+                <div class="char-ambient" id="char-ambient" aria-hidden="true"></div>
+                <div class="char-portrait-card"><img id="char-hero-img" alt=""></div>
+                <div class="char-hero-text">
+                  <div class="hero-eyebrow">你的形象</div>
+                  <div class="hero-name" id="char-name">—</div>
+                  <div class="hero-meta" id="char-meta">—</div>
+                  <p class="hero-persona" id="char-persona">—</p>
+                  <div class="hero-actions">
+                    <button type="button" class="hero-chat-btn" id="btn-char-chat">
+                      <span class="hcb-ico">💬</span>
+                      <span class="hcb-text"><b id="btn-char-chat-label">和 TA 聊聊</b><small>RealFaceXG 实时对话 · 按人设回应</small></span>
+                      <span class="hcb-live"><i></i>在线</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="lobby-pane" id="pane-board" data-pane="board" role="tabpanel" aria-labelledby="tab-board" hidden>
+              <div class="pane-top">
+                <div class="pane-head">
+                  <div class="pane-title">
+                    <span class="lg-kicker">选择版型</span>
+                    <span class="lg-hint" id="board-count">左右滑动 · 10 个版型</span>
+                  </div>
+                  <div class="lg-pos">
+                    <button type="button" class="lg-arrow" id="board-prev" aria-label="上一个版型">‹</button>
+                    <span class="lg-counter" id="board-counter">01 / 10</span>
+                    <button type="button" class="lg-arrow" id="board-next" aria-label="下一个版型">›</button>
+                  </div>
+                </div>
+                <div class="lg-viewport board-strip" id="board-viewport" tabindex="0" aria-label="可选版型，可左右滑动">
+                  <div class="board-row lg-track" id="board-row" role="listbox" aria-label="选择版型"></div>
+                </div>
+              </div>
+              <div class="board-hero">
+                <div class="board-art" id="board-art" role="img" aria-label="版型插图"></div>
+                <div class="board-info">
+                  <p class="eyebrow" id="lobby-eyebrow">—</p>
+                  <h2 class="board-title" id="board-title">—</h2>
+                  <p class="board-subtitle" id="board-subtitle">—</p>
+                  <div class="board-roster" id="board-roster"></div>
+                  <div class="chip-row" id="lobby-chips"></div>
+                  <p class="lg-blurb" id="lobby-blurb"></p>
+                </div>
+              </div>
+            </section>
+
+            <section class="lobby-pane lobby-pane-adv" id="pane-adv" data-pane="adv" role="tabpanel" aria-labelledby="tab-adv" hidden>
+              <div class="pane-head">
+                <div class="pane-title">
+                  <span class="lg-kicker">高级设置</span>
+                  <span class="lg-hint" id="adv-hint">AI 引擎 · 思考强度 · RealFace 引擎 · 服务状态</span>
+                </div>
+                <span class="lg-adv-sum" id="lg-adv-sum"></span>
+              </div>
+              <div class="adv-body" id="lg-adv">
+                <section class="adv-sec">
+                  <div class="adv-head"><div><b>AI 引擎</b><span id="llm-count">AI 玩家的“大脑”，仅影响本局</span></div></div>
+                  <div class="llm-row" id="llm-row"></div>
+                </section>
+                <section class="adv-sec adv-sec-think">
+                  <div class="think-row" id="think-row" hidden></div>
+                </section>
+                <section class="adv-sec">
+                  <div class="adv-head"><div><b>RealFace 引擎</b><span id="face-engine-hint">—</span></div></div>
+                  <div class="face-row" id="face-engine-row"></div>
+                </section>
+                <section class="adv-sec">
+                  <div class="adv-head"><div><b>服务状态</b><span>本机实时状态</span></div></div>
+                  <div class="services" id="lobby-services"></div>
+                </section>
+              </div>
+            </section>
+          </div>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== 沉浸式 3D 牌桌 ============================== -->
+  <section id="screen-game" class="screen xr-screen">
+    <canvas id="xr-canvas" aria-label="WebXR 沉浸式狼人杀 3D 牌桌"></canvas>
+    <div class="xr-vignette" aria-hidden="true"></div>
+
+    <header class="game-topbar xr-topbar">
+      <div class="top-left">
+        <span class="brand-mini">AI 狼人杀 <em>XR</em></span>
+        <span class="top-board">9 人局 · 预女猎</span>
+      </div>
+      <div class="phase-pill" id="phase-label">准备中…</div>
+      <div class="top-right">
+        <button class="icon-btn danger" id="btn-explode" type="button" hidden
+          title="狼人自爆：亮明身份立即出局，当天剩余发言与投票全部终止，直接进入黑夜">💥 自爆</button>
+        <button class="icon-btn xr-btn" id="btn-xr" type="button" disabled
+          title="进入 WebXR immersive-vr 沉浸模式">🥽 检测 VR…</button>
+        <button class="icon-btn" id="btn-sound" type="button">🔊 声音</button>
+        <label class="volume-ctl" title="音量（发言与旁白）">
+          <span class="volume-label">音量</span>
+          <input type="range" data-volume min="0" max="100" step="1" value="100" aria-label="音量">
+          <output data-volume-value>100%</output>
+        </label>
+        <button class="icon-btn" id="btn-log-toggle" type="button" aria-expanded="true" title="展开 / 收起对局记录">📜 记录</button>
+        <button class="icon-btn" id="btn-review" type="button" hidden>📖 复盘</button>
+        <button class="icon-btn" id="btn-rules" type="button">规则</button>
+        <button class="icon-btn" id="btn-leave" type="button">离开</button>
+      </div>
+    </header>
+
+    <div class="xr-hint" id="xr-hint">
+      <span class="xr-hint-desktop">拖动旋转视角 · 滚轮缩放 · 点击 3D 坐席选择目标</span>
+      <span class="xr-hint-vr">VR 模式：手柄射线指向坐席 / 下方全息控制台，扣动扳机操作 · 按住 Grip 左右拖动可绕桌心转动视角</span>
+    </div>
+
+    <div class="me-card xr-me-card" id="me-card"></div>
+
+    <aside class="side-panel xr-log" id="xr-log-panel" aria-label="对局记录">
+      <div class="side-head">
+        <span>对局记录</span>
+        <span class="side-hint" id="side-round"></span>
+      </div>
+      <div class="log" id="log"></div>
+    </aside>
+
+    <div class="xr-bottom">
+      <div class="dock-wrap">
+        <div class="dock" id="dock"></div>
+        <div class="draft-wrap" id="draft-wrap" hidden>
+          <button type="button" class="draft-head" id="draft-toggle" aria-expanded="true" aria-controls="draft-body">
+            <span class="draft-title">📝 发言草稿</span>
+            <span class="draft-hint" id="draft-hint">还没轮到你发言：可以先写在这里，轮到你时自动带入</span>
+            <span class="draft-mini" id="draft-mini">点击展开输入</span>
+            <span class="draft-chevron" id="draft-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div class="draft-body" id="draft-body">
+            <textarea id="draft-input" class="dock-input" maxlength="200" rows="2"
+              placeholder="先把想说的话写在这里……（未到你的发言回合，暂时不能发送）"></textarea>
+            <div class="draft-foot"><span class="counter" id="draft-counter">0 / 200</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 轻量数字人离屏渲染画布（RealFaceXG lite → 逐帧抓帧进月亮门纹理） -->
+  <canvas id="stage-lite" width="448" height="448" aria-hidden="true"></canvas>
+
+  <!-- ============================== 大厅 RealFaceXG 对话 ============================== -->
+  <div class="chat-overlay" id="lobby-chat" hidden role="dialog" aria-modal="true" aria-labelledby="chat-char-name">
+    <div class="chat-shell">
+      <div class="chat-bg" id="chat-bg" aria-hidden="true"></div>
+      <header class="chat-head">
+        <div class="chat-who">
+          <img id="chat-who-img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="">
+          <div>
+            <b id="chat-char-name">—</b>
+            <span id="chat-char-meta">—</span>
+          </div>
+        </div>
+        <div class="chat-head-actions">
+          <span id="chat-status">RealFaceXG 对话</span>
+          <button type="button" class="chat-clear" id="chat-clear">清空</button>
+          <button type="button" class="chat-close" id="chat-close" aria-label="关闭对话">✕</button>
+        </div>
+      </header>
+      <div class="chat-stage">
+        <div class="chat-face-col">
+          <div class="chat-face-wrap" id="chat-face-wrap">
+            <img id="chat-photo" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="">
+            <canvas id="chat-face" width="448" height="448" aria-hidden="true"></canvas>
+            <span class="chat-face-badge"><i class="chat-dot" id="chat-face-dot"></i><span id="chat-face-mode">RealFaceXG · 轻量版</span></span>
+          </div>
+        </div>
+        <section class="chat-panel">
+          <div class="chat-log" id="chat-log" aria-live="polite"></div>
+          <form class="chat-form" id="chat-form" autocomplete="off">
+            <button type="button" class="chat-mic" id="chat-mic" aria-label="语音输入" title="语音输入">🎤</button>
+            <input id="chat-input" type="text" maxlength="500" autocomplete="off" placeholder="和 TA 说点什么…">
+            <button type="submit" class="primary-btn chat-send" id="chat-send">发送</button>
+          </form>
+          <p class="chat-tip">按 TA 的人设与音色实时回应 · 对话只保存在本次页面，不带走对局身份</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <!-- ============================== 结算遮罩 ============================== -->
+  <div class="overlay" id="overlay-end" hidden>
+    <div class="end-card">
+      <p class="eyebrow" id="end-eyebrow">GAME OVER</p>
+      <h2 id="end-title">好人阵营胜利</h2>
+      <p class="end-reason" id="end-reason"></p>
+      <div class="end-vip" id="end-vip" hidden></div>
+      <div class="end-tabs" id="end-tabs">
+        <button type="button" class="end-tab active" data-tab="roles">身份结算</button>
+        <button type="button" class="end-tab" data-tab="review">本局复盘</button>
+      </div>
+      <div class="end-panel" id="end-panel-roles">
+        <div class="end-roles" id="end-roles"></div>
+      </div>
+      <div class="end-panel" id="end-panel-review" hidden>
+        <div class="end-review" id="end-review"></div>
+      </div>
+      <div class="end-actions">
+        <button class="primary-btn" id="btn-again" type="button">再来一局</button>
+        <button class="ghost-btn" id="btn-view-table" type="button">查看牌桌</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================== 规则弹窗 ============================== -->
+  <div class="overlay" id="modal-rules" hidden>
+    <div class="rules-card">
+      <div class="rules-head">
+        <h2 id="rules-title">规则说明</h2>
+        <button class="icon-btn" id="btn-rules-close" type="button">关闭</button>
+      </div>
+      <pre id="rules-text"></pre>
+    </div>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,488 @@
+/* ============================================================
+   AI 狼人杀 · WebXR 沉浸版 · 布局与视觉补充
+   复用 ../static/style.css 的大厅 / Dock / 结算 / 规则样式，这里只覆盖 XR 页面布局
+   ============================================================ */
+
+.xr-page .lobby-head-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+.xr-page .lobby-head-actions .ghost-btn {
+  margin-left: 0;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.xr-title-badge {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 8px;
+  padding: 3px 10px 4px;
+  border-radius: 999px;
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #0b1020;
+  background: linear-gradient(135deg, #ffd98a, #e8a13a);
+  box-shadow: 0 0 18px rgba(232, 185, 106, 0.45);
+}
+.xr-lobby-bg {
+  background:
+    radial-gradient(900px 420px at 50% 8%, rgba(232, 185, 106, 0.16), transparent 65%),
+    url('../assets/table-bg.jpg') center 42% / cover no-repeat;
+  opacity: 0.32;
+  filter: saturate(0.9) blur(1px);
+}
+.xr-feature-strip {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.xr-feature-strip span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #c3cbdb;
+  line-height: 1.45;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(13, 17, 29, 0.62);
+}
+.xr-feature-strip b { color: var(--gold-soft); font-weight: 600; }
+/* 大厅服务条：XR 新增 WebXR 一项，桌面双列压缩高度，让角色卡更早出现在首屏 */
+.xr-page .services {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  align-content: center;
+  min-width: 360px;
+  max-width: 420px;
+}
+.xr-page .services .svc { white-space: nowrap; padding: 6px 9px; font-size: 11.5px; }
+.xr-page .services .svc b { font-size: 11px; }
+
+/* ---------------------------------- 游戏画面基底 ---------------------------------- */
+.xr-screen {
+  --xr-top: 56px;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #05070f;
+  display: none;
+}
+.xr-screen.active { display: block; }
+#xr-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  outline: none;
+  z-index: 0;
+  cursor: grab;
+}
+#xr-canvas:active { cursor: grabbing; }
+.xr-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 78% 72% at 50% 52%, transparent 52%, rgba(2, 4, 10, 0.58) 100%),
+    linear-gradient(180deg, rgba(2, 4, 10, 0.42) 0%, transparent 16%, transparent 78%, rgba(2, 4, 10, 0.62) 100%);
+}
+
+/* 顶栏：悬浮在 3D 场景上方 */
+.xr-screen .game-topbar.xr-topbar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 56px;
+  flex: none;
+  z-index: 25;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  background: linear-gradient(180deg, rgba(5, 8, 16, 0.94) 0%, rgba(5, 8, 16, 0.7) 72%, rgba(5, 8, 16, 0) 100%);
+  border-bottom: none;
+  backdrop-filter: blur(6px);
+}
+.xr-screen .brand-mini em {
+  font-style: normal;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  padding: 1px 6px;
+  margin-left: 3px;
+  border-radius: 999px;
+  color: #1a1204;
+  background: var(--gold);
+  vertical-align: middle;
+}
+.xr-screen .top-board {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 340px;
+}
+.xr-screen .top-right {
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.xr-screen .top-right .icon-btn { white-space: nowrap; flex: none; }
+.xr-screen .top-right .volume-ctl { height: 28px; }
+.xr-btn {
+  color: var(--gold-soft) !important;
+  border-color: rgba(232, 185, 106, 0.55) !important;
+  background: rgba(60, 44, 16, 0.55) !important;
+}
+.xr-btn:hover:not(:disabled) { background: rgba(232, 185, 106, 0.2) !important; color: #fff3dc !important; }
+.xr-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  color: var(--muted) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  background: rgba(20, 25, 39, 0.55) !important;
+}
+.xr-btn.xr-on {
+  color: #ffd9d2 !important;
+  border-color: rgba(217, 97, 79, 0.8) !important;
+  background: rgba(120, 34, 26, 0.75) !important;
+  box-shadow: 0 0 16px rgba(217, 97, 79, 0.35);
+}
+
+/* 操作提示条 */
+.xr-hint {
+  position: absolute;
+  top: calc(var(--xr-top) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  pointer-events: none;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: #cfd6e4;
+  background: rgba(8, 11, 20, 0.62);
+  border: 1px solid rgba(232, 185, 106, 0.2);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+  max-width: calc(100vw - 420px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xr-hint-vr { display: none; }
+body.xr-on .xr-hint-desktop { display: none; }
+body.xr-on .xr-hint-vr { display: inline; }
+
+/* 我的身份卡：贴合 3D 牌桌左上 */
+.me-card.xr-me-card {
+  position: absolute;
+  left: 12px;
+  top: calc(var(--xr-top) + 10px);
+  z-index: 14;
+  width: 214px;
+  max-height: 44vh;
+  overflow-y: auto;
+  background: rgba(8, 11, 20, 0.78);
+  border: 1px solid rgba(232, 185, 106, 0.2);
+  backdrop-filter: blur(10px);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(232, 185, 106, 0.3) transparent;
+}
+.me-card.xr-me-card .sheriff-badge {
+  background: rgba(232, 185, 106, 0.24);
+  color: var(--gold-soft);
+  border: 1px solid var(--gold-dim);
+  margin-left: 4px;
+}
+
+/* 对局记录：悬浮可收起面板 */
+.side-panel.xr-log {
+  position: absolute;
+  right: 12px;
+  top: calc(var(--xr-top) + 10px);
+  z-index: 14;
+  width: 300px;
+  flex: none;
+  max-height: min(50vh, 520px);
+  overflow: hidden;
+  display: none;
+  border-radius: 14px;
+  border: 1px solid rgba(232, 185, 106, 0.2);
+  background: rgba(8, 11, 20, 0.8);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+.side-panel.xr-log.show { display: flex; }
+.side-panel.xr-log .side-head { padding: 9px 12px; font-size: 12px; }
+.side-panel.xr-log .log { padding: 8px 12px 12px; }
+
+/* 底部：操作 Dock + 发言草稿 */
+.xr-bottom {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  z-index: 18;
+  display: flex;
+  justify-content: center;
+  padding: 22px 12px calc(10px + env(safe-area-inset-bottom));
+  background: linear-gradient(0deg, rgba(4, 6, 12, 0.94) 0%, rgba(4, 6, 12, 0.66) 58%, rgba(4, 6, 12, 0) 100%);
+  pointer-events: none;
+}
+.xr-bottom .dock-wrap {
+  pointer-events: auto;
+  width: min(920px, 100%);
+  min-height: 0;
+  flex: none;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 8px 0;
+  padding: 10px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(232, 185, 106, 0.2);
+  background: rgba(10, 13, 22, 0.86);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.xr-bottom .dock { width: 100%; }
+.xr-bottom .draft-wrap {
+  width: 100%;
+  margin: 8px 0 0;
+  background: rgba(255, 255, 255, 0.025);
+  border-color: rgba(232, 185, 106, 0.3);
+}
+.xr-bottom .dock-idle { min-height: 46px; }
+.xr-bottom .dock-need { gap: 8px; }
+.xr-bottom .cand-grid { max-height: 92px; }
+
+/* 发言草稿：标题栏可点击收起 / 展开；收起时只保留一行草稿入口，避免大输入框遮挡 3D 场景 */
+.xr-bottom .draft-head {
+  width: 100%;
+  display: flex; align-items: center; gap: 8px;
+  padding: 2px 0; margin-bottom: 4px;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left;
+  cursor: pointer;
+}
+.xr-bottom .draft-head:hover .draft-title { color: #ffe3ad; }
+.xr-bottom .draft-title { flex: 0 0 auto; }
+.xr-bottom .draft-hint {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; color: var(--muted);
+}
+.xr-bottom .draft-mini {
+  display: none; flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; color: #ffd794;
+}
+.xr-bottom .draft-chevron {
+  flex: 0 0 auto; font-size: 12px; line-height: 1; color: var(--gold-soft);
+  transition: transform 0.16s ease;
+}
+.xr-bottom .draft-wrap.collapsed { padding: 5px 10px; cursor: pointer; }
+.xr-bottom .draft-wrap.collapsed .draft-body { display: none; }
+.xr-bottom .draft-wrap.collapsed .draft-hint { display: none; }
+.xr-bottom .draft-wrap.collapsed .draft-mini { display: inline; }
+.xr-bottom .draft-wrap.collapsed .draft-head { margin-bottom: 0; }
+.xr-bottom .draft-wrap.collapsed .draft-chevron { transform: rotate(-90deg); }
+
+/* 被 3D 场景接管的 v1 元素（仍然复用其样式，但不再显示在画面上） */
+.xr-screen .stage-frame,
+.xr-screen .stage-bubble,
+.xr-screen .seats { display: none !important; }
+
+/* 轻量数字人离屏画布 */
+#stage-lite {
+  position: fixed;
+  left: -4000px;
+  top: 0;
+  width: 448px;
+  height: 448px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* ---------------------------------- 响应式 ---------------------------------- */
+@media (max-width: 1240px) {
+  .xr-screen .top-board { max-width: 210px; }
+  .xr-feature-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .xr-screen .volume-ctl .volume-label { display: none; }
+  .xr-screen .top-board { display: none; }
+  .side-panel.xr-log { width: 270px; }
+}
+@media (max-width: 920px) {
+  .xr-screen { --xr-top: 96px; }
+  .xr-screen .game-topbar.xr-topbar {
+    height: auto;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 8px 10px 4px;
+    background: linear-gradient(180deg, rgba(5, 8, 16, 0.95) 0%, rgba(5, 8, 16, 0.78) 78%, rgba(5, 8, 16, 0) 100%);
+  }
+  .xr-screen .game-topbar.xr-topbar .top-left { display: none; }
+  .xr-screen .game-topbar.xr-topbar .phase-pill {
+    grid-column: 1;
+    justify-self: start;
+    padding: 4px 12px;
+    font-size: 11.5px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .xr-screen .game-topbar.xr-topbar .top-right {
+    grid-column: 1;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 5px;
+    width: 100%;
+  }
+  .xr-screen .top-right .icon-btn { padding: 5px 9px; font-size: 11.5px; }
+  .xr-screen .volume-ctl { display: none; }
+  .xr-hint { display: none; }
+  .me-card.xr-me-card {
+    left: 8px;
+    top: calc(var(--xr-top) + 6px);
+    width: 164px;
+    padding: 8px 9px;
+    max-height: 34vh;
+    border-radius: 12px;
+    font-size: 11px;
+  }
+  .me-card.xr-me-card .me-avatar { width: 32px; height: 32px; flex-basis: 32px; border-radius: 8px; }
+  .me-card.xr-me-card .me-name { font-size: 12px; }
+  .me-card.xr-me-card .me-seat { font-size: 10px; }
+  .me-card.xr-me-card .me-desc { display: none; }
+  .me-card.xr-me-card .me-private { margin-top: 5px; padding-top: 5px; font-size: 10.5px; line-height: 1.45; }
+  .me-card.xr-me-card .role-badge { font-size: 10px; padding: 0 6px; }
+  .side-panel.xr-log {
+    right: 8px;
+    top: calc(var(--xr-top) + 6px);
+    width: min(260px, 68vw);
+    max-height: 34vh;
+  }
+  .xr-bottom { padding: 16px 7px calc(7px + env(safe-area-inset-bottom)); }
+  .xr-bottom .dock-wrap { padding: 8px 9px; border-radius: 14px; gap: 6px 0; }
+  .xr-bottom .dock-need { gap: 6px; }
+  .xr-bottom .need-head { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .xr-bottom .need-title { font-size: 13.5px; }
+  .xr-bottom .need-desc { font-size: 11px; line-height: 1.45; }
+  .xr-bottom .dock-input-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .xr-bottom .dock-input { min-height: 52px; max-height: 76px; font-size: 13px; padding: 8px 10px; }
+  .xr-bottom .dock-input-btns { flex-direction: row; justify-content: flex-end; align-items: center; }
+  .xr-bottom .dock-actions { flex-wrap: wrap; gap: 4px 8px; }
+  .xr-bottom .dock-hint { font-size: 10.5px; flex: 1 1 100%; order: 2; }
+  .xr-bottom .dock-btns { order: 1; margin-left: auto; }
+  .xr-bottom .cand-grid { max-height: 68px; gap: 5px; }
+  .xr-bottom .cand-btn { font-size: 11.5px; padding: 4px 9px 4px 5px; }
+  .xr-bottom .opt-btn { padding: 5px 11px; font-size: 11.5px; }
+  .xr-bottom .dock-idle { min-height: 34px; font-size: 12px; gap: 8px; flex-wrap: wrap; text-align: center; }
+  .xr-bottom .draft-head { flex-wrap: wrap; gap: 2px 8px; }
+  .xr-bottom .draft-hint { font-size: 10px; }
+  .xr-bottom .draft-wrap .dock-input { min-height: 34px; max-height: 52px; }
+  .xr-feature-strip { display: none; }
+  .xr-page .services { display: none; }
+  .xr-page .lobby-head { flex-wrap: nowrap; }
+  .xr-page .lobby-head-actions { width: auto; justify-content: flex-end; margin-left: auto; }
+  .xr-title-badge { font-size: 10px; padding: 2px 8px; }
+}
+@media (max-width: 480px) {
+  .xr-screen .top-right .icon-btn { padding: 4px 8px; font-size: 11px; }
+  .me-card.xr-me-card { width: 148px; }
+}
+
+/* 横版浏览器：操作面板与输入框停靠在左侧悬浮，不再横跨屏幕底部中央遮挡牌桌 */
+@media (orientation: landscape) and (min-width: 700px) {
+  .xr-bottom {
+    left: 14px; right: auto; bottom: 14px;
+    width: min(380px, calc(100vw - 28px));
+    padding: 0;
+    justify-content: flex-start;
+    background: none;
+  }
+  .xr-bottom .dock-wrap {
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 16px;
+    gap: 5px 0;
+    background: rgba(10, 13, 22, 0.88);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    max-height: calc(100vh - 28px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .xr-bottom .dock-idle {
+    min-height: 38px; padding: 2px 0;
+    justify-content: flex-start; flex-wrap: wrap; gap: 6px 10px;
+    font-size: 12.5px; text-align: left;
+  }
+  .xr-bottom .dock-need { gap: 6px; }
+  .xr-bottom .need-head { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .xr-bottom .need-title { font-size: 13.5px; }
+  .xr-bottom .need-desc { font-size: 11px; line-height: 1.45; }
+  .xr-bottom .dock-input-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .xr-bottom .dock-input { min-height: 56px; max-height: 96px; font-size: 13px; padding: 8px 10px; }
+  .xr-bottom .dock-input-btns { flex-direction: row; justify-content: flex-end; align-items: center; }
+  .xr-bottom .dock-actions { flex-wrap: wrap; gap: 4px 8px; }
+  .xr-bottom .dock-hint { font-size: 10.5px; flex: 1 1 100%; order: 2; }
+  .xr-bottom .dock-btns { order: 1; margin-left: auto; }
+  .xr-bottom .cand-grid { max-height: 108px; gap: 5px; }
+  .xr-bottom .cand-btn { font-size: 11.5px; padding: 4px 9px 4px 5px; }
+  .xr-bottom .opt-btn { padding: 5px 11px; font-size: 11.5px; }
+  .xr-bottom .draft-wrap { margin-top: 4px; padding: 6px 9px 5px; border-radius: 12px; }
+  .xr-bottom .draft-wrap.collapsed { padding: 5px 10px; }
+  .xr-bottom .draft-wrap .dock-input { min-height: 42px; max-height: 64px; }
+}
+
+/* ============================== ?xrpreview=1：纯 VR 视野预览（隐藏桌面 DOM HUD，避免遮挡 3D 结算板与控制台） ============================== */
+body.xr-preview .xr-topbar,
+body.xr-preview .xr-hint,
+body.xr-preview .xr-me-card,
+body.xr-preview .xr-log,
+body.xr-preview .xr-bottom,
+body.xr-preview .xr-vignette,
+body.xr-preview #toast {
+  display: none !important;
+}
+body.xr-preview #screen-game {
+  overflow: hidden;
+}
+
+/* 第35轮：画廊大厅高级设置内的服务状态（XR 多一项 WebXR，窄面板改单列） */
+.xr-page .lg-adv-body .services {
+  min-width: 0; max-width: none; width: 100%;
+  grid-template-columns: 1fr; gap: 4px;
+}
+.xr-page .lg-adv-body .services .svc { white-space: normal; padding: 4px 7px; font-size: 10px; }
+.xr-page .lg-adv-body .services .svc b { font-size: 10px; }
+
+/* 第36轮：WebXR 左侧导航 + 主预览大厅的服务状态/标题适配 */
+.xr-page .lobby-title h1 { white-space: nowrap; }
+.xr-page .lobby-deck .adv-body .services {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px; min-width: 0; max-width: none; width: 100%;
+}
+.xr-page .lobby-deck .adv-body .services .svc {
+  white-space: normal; padding: 8px 11px; font-size: 12px; border-radius: 11px;
+}
+.xr-page .lobby-deck .adv-body .services .svc b { font-size: 11.5px; }
+@media (max-width: 760px) {
+  .xr-page .lobby-deck .adv-body .services { grid-template-columns: 1fr; gap: 5px; }
+  .xr-page .lobby-deck .adv-body .services .svc { padding: 5px 8px; font-size: 10.5px; }
+}

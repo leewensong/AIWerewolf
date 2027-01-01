@@ -1,0 +1,7007 @@
+{
+  "base": "http://127.0.0.1:8199",
+  "checks": {
+    "v1_layout": true,
+    "xr_layout": true,
+    "v1_chat": true,
+    "xr_chat": true,
+    "v1_engine": true,
+    "xr_engine": true
+  },
+  "versions": {},
+  "viewports": [
+    {
+      "tag": "v1",
+      "name": "desktop",
+      "w": 1360,
+      "h": 860,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          598,
+          598
+        ],
+        "heroTextOverflow": {
+          "sw": 342,
+          "cw": 342,
+          "sh": 273,
+          "ch": 273
+        },
+        "heroRect": [
+          329,
+          209,
+          598,
+          598
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          313,
+          78,
+          1013,
+          179
+        ],
+        "dockVisible": true,
+        "dockScrollable": true,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 1043,
+        "charClientWidth": 987,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          992,
+          571,
+          298,
+          56
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          35,
+          765,
+          234,
+          44
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1360,
+          "sh": 860,
+          "iw": 1360,
+          "ih": 860
+        }
+      },
+      "charCarousel": {
+        "next": "周屿",
+        "far": "老穆",
+        "beforeDrag": 0,
+        "afterDrag": 56
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          313,
+          78,
+          1013,
+          97
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          35,
+          765,
+          234,
+          44
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          301,
+          66,
+          1037,
+          780
+        ],
+        "artSize": [
+          1037,
+          780
+        ],
+        "infoRect": [
+          893,
+          533,
+          430,
+          296
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1360,
+          "sh": 860,
+          "iw": 1360,
+          "ih": 860
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          313,
+          78,
+          1013,
+          97
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 400,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          35,
+          765,
+          234,
+          44
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          301,
+          66,
+          1037,
+          780
+        ],
+        "artSize": [
+          1037,
+          780
+        ],
+        "infoRect": [
+          893,
+          440,
+          430,
+          389
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1360,
+          "sh": 860,
+          "iw": 1360,
+          "ih": 860
+        }
+      },
+      "boardCarousel": {
+        "before": 2,
+        "after": 280
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 10 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          35,
+          765,
+          234,
+          44
+        ],
+        "board": "10 人局 · 预女猎",
+        "boardSub": "三神三狼四民 · 多一民的推理局",
+        "boardArtSvg": true,
+        "boardArtLabel": "10 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 1,
+        "boardCounter": "02 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "10 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1360,
+          "sh": 860,
+          "iw": 1360,
+          "ih": 860
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          1360,
+          860
+        ],
+        "faceWrap": [
+          154,
+          235,
+          460,
+          460
+        ],
+        "faceCanvas": [
+          155,
+          236,
+          458,
+          458
+        ],
+        "log": [
+          647,
+          110,
+          592,
+          620
+        ],
+        "form": [
+          647,
+          730,
+          592,
+          62
+        ],
+        "input": [
+          713,
+          743,
+          437,
+          42
+        ],
+        "send": [
+          1159,
+          743,
+          64,
+          42
+        ],
+        "mic": [
+          663,
+          743,
+          42,
+          42
+        ],
+        "close": [
+          1189,
+          59,
+          32,
+          32
+        ],
+        "tip": [
+          647,
+          792,
+          592,
+          27
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": true,
+        "tipInside": true,
+        "overflow": {
+          "sw": 1360,
+          "sh": 860,
+          "iw": 1360,
+          "ih": 860
+        }
+      },
+      "errors": []
+    },
+    {
+      "tag": "v1",
+      "name": "laptop",
+      "w": 1280,
+      "h": 640,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          444,
+          444
+        ],
+        "heroTextOverflow": {
+          "sw": 288,
+          "cw": 288,
+          "sh": 184,
+          "ch": 184
+        },
+        "heroRect": [
+          401,
+          161,
+          444,
+          444
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          304,
+          60,
+          948,
+          130
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 928,
+        "charClientWidth": 928,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          880,
+          421,
+          260,
+          43
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          31,
+          587,
+          240,
+          33
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1280,
+          "sh": 640,
+          "iw": 1280,
+          "ih": 640
+        }
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          304,
+          60,
+          948,
+          77
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          31,
+          587,
+          240,
+          33
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          296,
+          54,
+          964,
+          577
+        ],
+        "artSize": [
+          964,
+          577
+        ],
+        "infoRect": [
+          900,
+          410,
+          350,
+          210
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1280,
+          "sh": 640,
+          "iw": 1280,
+          "ih": 640
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          304,
+          60,
+          948,
+          77
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 159,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          31,
+          587,
+          240,
+          33
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          296,
+          54,
+          964,
+          577
+        ],
+        "artSize": [
+          964,
+          577
+        ],
+        "infoRect": [
+          900,
+          369,
+          350,
+          251
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1280,
+          "sh": 640,
+          "iw": 1280,
+          "ih": 640
+        }
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          31,
+          587,
+          240,
+          33
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1280,
+          "sh": 640,
+          "iw": 1280,
+          "ih": 640
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          1280,
+          640
+        ],
+        "faceWrap": [
+          171,
+          182,
+          346,
+          346
+        ],
+        "faceCanvas": [
+          172,
+          183,
+          344,
+          344
+        ],
+        "log": [
+          607,
+          96,
+          592,
+          429
+        ],
+        "form": [
+          607,
+          524,
+          592,
+          62
+        ],
+        "input": [
+          673,
+          537,
+          437,
+          42
+        ],
+        "send": [
+          1119,
+          537,
+          64,
+          42
+        ],
+        "mic": [
+          623,
+          537,
+          42,
+          42
+        ],
+        "close": [
+          1149,
+          45,
+          32,
+          32
+        ],
+        "tip": [
+          607,
+          586,
+          592,
+          27
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": true,
+        "tipInside": true,
+        "overflow": {
+          "sw": 1280,
+          "sh": 640,
+          "iw": 1280,
+          "ih": 640
+        }
+      },
+      "errors": []
+    },
+    {
+      "tag": "v1",
+      "name": "short",
+      "w": 1024,
+      "h": 560,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          364,
+          364
+        ],
+        "heroTextOverflow": {
+          "sw": 288,
+          "cw": 288,
+          "sh": 184,
+          "ch": 184
+        },
+        "heroRect": [
+          293,
+          161,
+          364,
+          364
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          260,
+          60,
+          739,
+          130
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 719,
+        "charClientWidth": 719,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          692,
+          381,
+          260,
+          43
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          27,
+          507,
+          200,
+          33
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1024,
+          "sh": 560,
+          "iw": 1024,
+          "ih": 560
+        }
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          260,
+          60,
+          739,
+          77
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          27,
+          507,
+          200,
+          33
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          252,
+          54,
+          755,
+          497
+        ],
+        "artSize": [
+          755,
+          497
+        ],
+        "infoRect": [
+          658,
+          330,
+          340,
+          210
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1024,
+          "sh": 560,
+          "iw": 1024,
+          "ih": 560
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          260,
+          60,
+          739,
+          77
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 368,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          27,
+          507,
+          200,
+          33
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          252,
+          54,
+          755,
+          497
+        ],
+        "artSize": [
+          755,
+          497
+        ],
+        "infoRect": [
+          658,
+          289,
+          340,
+          251
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1024,
+          "sh": 560,
+          "iw": 1024,
+          "ih": 560
+        }
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          27,
+          507,
+          200,
+          33
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1024,
+          "sh": 560,
+          "iw": 1024,
+          "ih": 560
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          1024,
+          560
+        ],
+        "faceWrap": [
+          101,
+          163,
+          302,
+          302
+        ],
+        "faceCanvas": [
+          102,
+          164,
+          300,
+          300
+        ],
+        "log": [
+          484,
+          93,
+          519,
+          355
+        ],
+        "form": [
+          484,
+          448,
+          519,
+          62
+        ],
+        "input": [
+          550,
+          461,
+          365,
+          42
+        ],
+        "send": [
+          922,
+          461,
+          64,
+          42
+        ],
+        "mic": [
+          500,
+          461,
+          42,
+          42
+        ],
+        "close": [
+          953,
+          42,
+          32,
+          32
+        ],
+        "tip": [
+          484,
+          510,
+          519,
+          27
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": true,
+        "tipInside": true,
+        "overflow": {
+          "sw": 1024,
+          "sh": 560,
+          "iw": 1024,
+          "ih": 560
+        }
+      },
+      "errors": []
+    },
+    {
+      "tag": "v1",
+      "name": "mobile",
+      "w": 390,
+      "h": 844,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          304,
+          304
+        ],
+        "heroTextOverflow": {
+          "sw": 344,
+          "cw": 344,
+          "sh": 161,
+          "ch": 161
+        },
+        "heroRect": [
+          43,
+          272,
+          304,
+          304
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          350,
+          138
+        ],
+        "dockVisible": true,
+        "dockScrollable": true,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 658,
+        "charClientWidth": 332,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          35,
+          687,
+          320,
+          49
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          780,
+          370,
+          39
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 390,
+          "sh": 844,
+          "iw": 390,
+          "ih": 844
+        }
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          350,
+          82
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          780,
+          370,
+          39
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          20,
+          207,
+          348,
+          228
+        ],
+        "artSize": [
+          348,
+          228
+        ],
+        "infoRect": [
+          20,
+          444,
+          348,
+          220
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 390,
+          "sh": 844,
+          "iw": 390,
+          "ih": 844
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          350,
+          82
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 837,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          780,
+          370,
+          39
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          20,
+          207,
+          348,
+          228
+        ],
+        "artSize": [
+          348,
+          228
+        ],
+        "infoRect": [
+          20,
+          444,
+          348,
+          261
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 390,
+          "sh": 844,
+          "iw": 390,
+          "ih": 844
+        }
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          780,
+          370,
+          39
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 390,
+          "sh": 844,
+          "iw": 390,
+          "ih": 844
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "faceWrap": [
+          90,
+          69,
+          210,
+          210
+        ],
+        "faceCanvas": [
+          91,
+          70,
+          208,
+          208
+        ],
+        "log": [
+          0,
+          286,
+          390,
+          489
+        ],
+        "form": [
+          0,
+          775,
+          390,
+          52
+        ],
+        "input": [
+          56,
+          783,
+          264,
+          40
+        ],
+        "send": [
+          326,
+          783,
+          54,
+          40
+        ],
+        "mic": [
+          10,
+          783,
+          40,
+          40
+        ],
+        "close": [
+          348,
+          14,
+          30,
+          30
+        ],
+        "tip": [
+          0,
+          827,
+          390,
+          17
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": true,
+        "tipInside": true,
+        "overflow": {
+          "sw": 390,
+          "sh": 844,
+          "iw": 390,
+          "ih": 844
+        }
+      },
+      "errors": []
+    },
+    {
+      "tag": "v1",
+      "name": "mobile_small",
+      "w": 360,
+      "h": 640,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          150,
+          150
+        ],
+        "heroTextOverflow": {
+          "sw": 314,
+          "cw": 314,
+          "sh": 121,
+          "ch": 121
+        },
+        "heroRect": [
+          105,
+          268,
+          150,
+          150
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          320,
+          138
+        ],
+        "dockVisible": true,
+        "dockScrollable": true,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 658,
+        "charClientWidth": 302,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          33,
+          496,
+          294,
+          44
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          576,
+          340,
+          39
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 360,
+          "sh": 640,
+          "iw": 360,
+          "ih": 640
+        }
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          320,
+          82
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          576,
+          340,
+          39
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          20,
+          207,
+          318,
+          209
+        ],
+        "artSize": [
+          318,
+          209
+        ],
+        "infoRect": [
+          20,
+          424,
+          318,
+          155
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": false,
+        "blurbVis": false,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 360,
+          "sh": 640,
+          "iw": 360,
+          "ih": 640
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          320,
+          82
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 867,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          576,
+          340,
+          39
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          20,
+          207,
+          318,
+          209
+        ],
+        "artSize": [
+          318,
+          209
+        ],
+        "infoRect": [
+          20,
+          424,
+          318,
+          207
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": false,
+        "blurbVis": false,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 360,
+          "sh": 640,
+          "iw": 360,
+          "ih": 640
+        }
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          576,
+          340,
+          39
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 360,
+          "sh": 640,
+          "iw": 360,
+          "ih": 640
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          360,
+          640
+        ],
+        "faceWrap": [
+          100,
+          69,
+          160,
+          160
+        ],
+        "faceCanvas": [
+          101,
+          70,
+          158,
+          158
+        ],
+        "log": [
+          0,
+          236,
+          360,
+          335
+        ],
+        "form": [
+          0,
+          571,
+          360,
+          52
+        ],
+        "input": [
+          56,
+          579,
+          234,
+          40
+        ],
+        "send": [
+          296,
+          579,
+          54,
+          40
+        ],
+        "mic": [
+          10,
+          579,
+          40,
+          40
+        ],
+        "close": [
+          318,
+          14,
+          30,
+          30
+        ],
+        "tip": [
+          0,
+          623,
+          360,
+          17
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": true,
+        "tipInside": true,
+        "overflow": {
+          "sw": 360,
+          "sh": 640,
+          "iw": 360,
+          "ih": 640
+        }
+      },
+      "errors": []
+    },
+    {
+      "tag": "v1",
+      "name": "mobile_landscape",
+      "w": 740,
+      "h": 360,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          166,
+          166
+        ],
+        "heroTextOverflow": {
+          "sw": 385,
+          "cw": 385,
+          "sh": 89,
+          "ch": 89
+        },
+        "heroRect": [
+          167,
+          138,
+          166,
+          166
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          165,
+          32,
+          566,
+          100
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 552,
+        "charClientWidth": 552,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          350,
+          232,
+          371,
+          28
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          17,
+          316,
+          130,
+          30
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 740,
+          "sh": 360,
+          "iw": 740,
+          "ih": 360
+        }
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          165,
+          32,
+          566,
+          62
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          17,
+          316,
+          130,
+          30
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          165,
+          99,
+          223,
+          146
+        ],
+        "artSize": [
+          223,
+          146
+        ],
+        "infoRect": [
+          396,
+          127,
+          335,
+          90
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 740,
+          "sh": 360,
+          "iw": 740,
+          "ih": 360
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          165,
+          32,
+          566,
+          62
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 328,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          17,
+          300,
+          130,
+          46
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          165,
+          99,
+          223,
+          146
+        ],
+        "artSize": [
+          223,
+          146
+        ],
+        "infoRect": [
+          396,
+          117,
+          335,
+          109
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 740,
+          "sh": 360,
+          "iw": 740,
+          "ih": 360
+        }
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          17,
+          300,
+          130,
+          46
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染",
+        "faceDisabled": false,
+        "svcCount": 4,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 740,
+          "sh": 360,
+          "iw": 740,
+          "ih": 360
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          740,
+          360
+        ],
+        "faceWrap": [
+          134,
+          158,
+          94,
+          94
+        ],
+        "faceCanvas": [
+          135,
+          159,
+          92,
+          92
+        ],
+        "log": [
+          350,
+          59,
+          378,
+          248
+        ],
+        "form": [
+          350,
+          307,
+          378,
+          45
+        ],
+        "input": [
+          402,
+          314,
+          259,
+          34
+        ],
+        "send": [
+          668,
+          314,
+          50,
+          34
+        ],
+        "mic": [
+          360,
+          314,
+          34,
+          34
+        ],
+        "close": [
+          684,
+          17,
+          32,
+          32
+        ],
+        "tip": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": false,
+        "tipInside": false,
+        "overflow": {
+          "sw": 740,
+          "sh": 360,
+          "iw": 740,
+          "ih": 360
+        }
+      },
+      "errors": []
+    },
+    {
+      "tag": "xr",
+      "name": "desktop",
+      "w": 1360,
+      "h": 860,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          598,
+          598
+        ],
+        "heroTextOverflow": {
+          "sw": 342,
+          "cw": 342,
+          "sh": 273,
+          "ch": 273
+        },
+        "heroRect": [
+          329,
+          209,
+          598,
+          598
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          313,
+          78,
+          1013,
+          179
+        ],
+        "dockVisible": true,
+        "dockScrollable": true,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 1043,
+        "charClientWidth": 987,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          992,
+          571,
+          298,
+          56
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          35,
+          765,
+          234,
+          44
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1360,
+          "sh": 860,
+          "iw": 1360,
+          "ih": 860
+        }
+      },
+      "charCarousel": {
+        "next": "周屿",
+        "far": "老穆",
+        "beforeDrag": 0,
+        "afterDrag": 56
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          313,
+          78,
+          1013,
+          97
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          35,
+          765,
+          234,
+          44
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          301,
+          66,
+          1037,
+          780
+        ],
+        "artSize": [
+          1037,
+          780
+        ],
+        "infoRect": [
+          893,
+          533,
+          430,
+          296
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1360,
+          "sh": 860,
+          "iw": 1360,
+          "ih": 860
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          313,
+          78,
+          1013,
+          97
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 400,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          35,
+          765,
+          234,
+          44
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          301,
+          66,
+          1037,
+          780
+        ],
+        "artSize": [
+          1037,
+          780
+        ],
+        "infoRect": [
+          893,
+          440,
+          430,
+          389
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1360,
+          "sh": 860,
+          "iw": 1360,
+          "ih": 860
+        }
+      },
+      "boardCarousel": {
+        "before": 2,
+        "after": 280
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 10 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          35,
+          765,
+          234,
+          44
+        ],
+        "board": "10 人局 · 预女猎",
+        "boardSub": "三神三狼四民 · 多一民的推理局",
+        "boardArtSvg": true,
+        "boardArtLabel": "10 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 1,
+        "boardCounter": "02 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "10 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1360,
+          "sh": 860,
+          "iw": 1360,
+          "ih": 860
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          1360,
+          860
+        ],
+        "faceWrap": [
+          154,
+          235,
+          460,
+          460
+        ],
+        "faceCanvas": [
+          155,
+          236,
+          458,
+          458
+        ],
+        "log": [
+          647,
+          110,
+          592,
+          620
+        ],
+        "form": [
+          647,
+          730,
+          592,
+          62
+        ],
+        "input": [
+          713,
+          743,
+          437,
+          42
+        ],
+        "send": [
+          1159,
+          743,
+          64,
+          42
+        ],
+        "mic": [
+          663,
+          743,
+          42,
+          42
+        ],
+        "close": [
+          1189,
+          59,
+          32,
+          32
+        ],
+        "tip": [
+          647,
+          792,
+          592,
+          27
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": true,
+        "tipInside": true,
+        "overflow": {
+          "sw": 1360,
+          "sh": 860,
+          "iw": 1360,
+          "ih": 860
+        }
+      },
+      "errors": []
+    },
+    {
+      "tag": "xr",
+      "name": "laptop",
+      "w": 1280,
+      "h": 640,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          444,
+          444
+        ],
+        "heroTextOverflow": {
+          "sw": 288,
+          "cw": 288,
+          "sh": 184,
+          "ch": 184
+        },
+        "heroRect": [
+          401,
+          161,
+          444,
+          444
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          304,
+          60,
+          948,
+          130
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 928,
+        "charClientWidth": 928,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          880,
+          421,
+          260,
+          43
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          31,
+          587,
+          240,
+          33
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1280,
+          "sh": 640,
+          "iw": 1280,
+          "ih": 640
+        }
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          304,
+          60,
+          948,
+          77
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          31,
+          587,
+          240,
+          33
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          296,
+          54,
+          964,
+          577
+        ],
+        "artSize": [
+          964,
+          577
+        ],
+        "infoRect": [
+          900,
+          410,
+          350,
+          210
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1280,
+          "sh": 640,
+          "iw": 1280,
+          "ih": 640
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          304,
+          60,
+          948,
+          77
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 159,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          31,
+          587,
+          240,
+          33
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          296,
+          54,
+          964,
+          577
+        ],
+        "artSize": [
+          964,
+          577
+        ],
+        "infoRect": [
+          900,
+          369,
+          350,
+          251
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1280,
+          "sh": 640,
+          "iw": 1280,
+          "ih": 640
+        }
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          31,
+          587,
+          240,
+          33
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1280,
+          "sh": 640,
+          "iw": 1280,
+          "ih": 640
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          1280,
+          640
+        ],
+        "faceWrap": [
+          171,
+          182,
+          346,
+          346
+        ],
+        "faceCanvas": [
+          172,
+          183,
+          344,
+          344
+        ],
+        "log": [
+          607,
+          96,
+          592,
+          429
+        ],
+        "form": [
+          607,
+          524,
+          592,
+          62
+        ],
+        "input": [
+          673,
+          537,
+          437,
+          42
+        ],
+        "send": [
+          1119,
+          537,
+          64,
+          42
+        ],
+        "mic": [
+          623,
+          537,
+          42,
+          42
+        ],
+        "close": [
+          1149,
+          45,
+          32,
+          32
+        ],
+        "tip": [
+          607,
+          586,
+          592,
+          27
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": true,
+        "tipInside": true,
+        "overflow": {
+          "sw": 1280,
+          "sh": 640,
+          "iw": 1280,
+          "ih": 640
+        }
+      },
+      "errors": []
+    },
+    {
+      "tag": "xr",
+      "name": "short",
+      "w": 1024,
+      "h": 560,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          364,
+          364
+        ],
+        "heroTextOverflow": {
+          "sw": 288,
+          "cw": 288,
+          "sh": 184,
+          "ch": 184
+        },
+        "heroRect": [
+          293,
+          161,
+          364,
+          364
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          260,
+          60,
+          739,
+          130
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 719,
+        "charClientWidth": 719,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          692,
+          381,
+          260,
+          43
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          27,
+          507,
+          200,
+          33
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1024,
+          "sh": 560,
+          "iw": 1024,
+          "ih": 560
+        }
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          260,
+          60,
+          739,
+          77
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          27,
+          507,
+          200,
+          33
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          252,
+          54,
+          755,
+          497
+        ],
+        "artSize": [
+          755,
+          497
+        ],
+        "infoRect": [
+          658,
+          330,
+          340,
+          210
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1024,
+          "sh": 560,
+          "iw": 1024,
+          "ih": 560
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          260,
+          60,
+          739,
+          77
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 368,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          27,
+          507,
+          200,
+          33
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          252,
+          54,
+          755,
+          497
+        ],
+        "artSize": [
+          755,
+          497
+        ],
+        "infoRect": [
+          658,
+          289,
+          340,
+          251
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1024,
+          "sh": 560,
+          "iw": 1024,
+          "ih": 560
+        }
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          27,
+          507,
+          200,
+          33
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 1024,
+          "sh": 560,
+          "iw": 1024,
+          "ih": 560
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          1024,
+          560
+        ],
+        "faceWrap": [
+          101,
+          163,
+          302,
+          302
+        ],
+        "faceCanvas": [
+          102,
+          164,
+          300,
+          300
+        ],
+        "log": [
+          484,
+          93,
+          519,
+          355
+        ],
+        "form": [
+          484,
+          448,
+          519,
+          62
+        ],
+        "input": [
+          550,
+          461,
+          365,
+          42
+        ],
+        "send": [
+          922,
+          461,
+          64,
+          42
+        ],
+        "mic": [
+          500,
+          461,
+          42,
+          42
+        ],
+        "close": [
+          953,
+          42,
+          32,
+          32
+        ],
+        "tip": [
+          484,
+          510,
+          519,
+          27
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": true,
+        "tipInside": true,
+        "overflow": {
+          "sw": 1024,
+          "sh": 560,
+          "iw": 1024,
+          "ih": 560
+        }
+      },
+      "errors": []
+    },
+    {
+      "tag": "xr",
+      "name": "mobile",
+      "w": 390,
+      "h": 844,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          304,
+          304
+        ],
+        "heroTextOverflow": {
+          "sw": 344,
+          "cw": 344,
+          "sh": 161,
+          "ch": 161
+        },
+        "heroRect": [
+          43,
+          272,
+          304,
+          304
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          350,
+          138
+        ],
+        "dockVisible": true,
+        "dockScrollable": true,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 658,
+        "charClientWidth": 332,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          35,
+          687,
+          320,
+          49
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          780,
+          370,
+          39
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 390,
+          "sh": 844,
+          "iw": 390,
+          "ih": 844
+        }
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          350,
+          82
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          780,
+          370,
+          39
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          20,
+          207,
+          348,
+          228
+        ],
+        "artSize": [
+          348,
+          228
+        ],
+        "infoRect": [
+          20,
+          444,
+          348,
+          220
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 390,
+          "sh": 844,
+          "iw": 390,
+          "ih": 844
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          350,
+          82
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 837,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          780,
+          370,
+          39
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          20,
+          207,
+          348,
+          228
+        ],
+        "artSize": [
+          348,
+          228
+        ],
+        "infoRect": [
+          20,
+          444,
+          348,
+          261
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 390,
+          "sh": 844,
+          "iw": 390,
+          "ih": 844
+        }
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          780,
+          370,
+          39
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": true,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 390,
+          "sh": 844,
+          "iw": 390,
+          "ih": 844
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "faceWrap": [
+          90,
+          69,
+          210,
+          210
+        ],
+        "faceCanvas": [
+          91,
+          70,
+          208,
+          208
+        ],
+        "log": [
+          0,
+          286,
+          390,
+          489
+        ],
+        "form": [
+          0,
+          775,
+          390,
+          52
+        ],
+        "input": [
+          56,
+          783,
+          264,
+          40
+        ],
+        "send": [
+          326,
+          783,
+          54,
+          40
+        ],
+        "mic": [
+          10,
+          783,
+          40,
+          40
+        ],
+        "close": [
+          348,
+          14,
+          30,
+          30
+        ],
+        "tip": [
+          0,
+          827,
+          390,
+          17
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": true,
+        "tipInside": true,
+        "overflow": {
+          "sw": 390,
+          "sh": 844,
+          "iw": 390,
+          "ih": 844
+        }
+      },
+      "errors": []
+    },
+    {
+      "tag": "xr",
+      "name": "mobile_small",
+      "w": 360,
+      "h": 640,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          150,
+          150
+        ],
+        "heroTextOverflow": {
+          "sw": 314,
+          "cw": 314,
+          "sh": 121,
+          "ch": 121
+        },
+        "heroRect": [
+          105,
+          268,
+          150,
+          150
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          320,
+          138
+        ],
+        "dockVisible": true,
+        "dockScrollable": true,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 658,
+        "charClientWidth": 302,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          33,
+          496,
+          294,
+          44
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          576,
+          340,
+          39
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 360,
+          "sh": 640,
+          "iw": 360,
+          "ih": 640
+        }
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          320,
+          82
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          576,
+          340,
+          39
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          20,
+          207,
+          318,
+          209
+        ],
+        "artSize": [
+          318,
+          209
+        ],
+        "infoRect": [
+          20,
+          424,
+          318,
+          155
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": false,
+        "blurbVis": false,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 360,
+          "sh": 640,
+          "iw": 360,
+          "ih": 640
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          20,
+          119,
+          320,
+          82
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 867,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          576,
+          340,
+          39
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          20,
+          207,
+          318,
+          209
+        ],
+        "artSize": [
+          318,
+          209
+        ],
+        "infoRect": [
+          20,
+          424,
+          318,
+          207
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": false,
+        "blurbVis": false,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 360,
+          "sh": 640,
+          "iw": 360,
+          "ih": 640
+        }
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          10,
+          576,
+          340,
+          39
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 360,
+          "sh": 640,
+          "iw": 360,
+          "ih": 640
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          360,
+          640
+        ],
+        "faceWrap": [
+          100,
+          69,
+          160,
+          160
+        ],
+        "faceCanvas": [
+          101,
+          70,
+          158,
+          158
+        ],
+        "log": [
+          0,
+          236,
+          360,
+          335
+        ],
+        "form": [
+          0,
+          571,
+          360,
+          52
+        ],
+        "input": [
+          56,
+          579,
+          234,
+          40
+        ],
+        "send": [
+          296,
+          579,
+          54,
+          40
+        ],
+        "mic": [
+          10,
+          579,
+          40,
+          40
+        ],
+        "close": [
+          318,
+          14,
+          30,
+          30
+        ],
+        "tip": [
+          0,
+          623,
+          360,
+          17
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": true,
+        "tipInside": true,
+        "overflow": {
+          "sw": 360,
+          "sh": 640,
+          "iw": 360,
+          "ih": 640
+        }
+      },
+      "errors": []
+    },
+    {
+      "tag": "xr",
+      "name": "mobile_landscape",
+      "w": 740,
+      "h": 360,
+      "char": {
+        "activeTab": "char",
+        "ariaSelected": [
+          "char"
+        ],
+        "navCount": 3,
+        "crumb": "选择人物",
+        "panes": {
+          "char": true,
+          "board": false,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          166,
+          166
+        ],
+        "heroTextOverflow": {
+          "sw": 385,
+          "cw": 385,
+          "sh": 89,
+          "ch": 89
+        },
+        "heroRect": [
+          167,
+          138,
+          166,
+          166
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          165,
+          32,
+          566,
+          100
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": true,
+        "charScrollLeft": 0,
+        "charScrollWidth": 552,
+        "charClientWidth": 552,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          350,
+          232,
+          371,
+          28
+        ],
+        "chatBtnInViewport": true,
+        "chatBtnHit": true,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          17,
+          316,
+          130,
+          30
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 740,
+          "sh": 360,
+          "iw": 740,
+          "ih": 360
+        }
+      },
+      "board": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          165,
+          32,
+          566,
+          62
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 2,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 9 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          17,
+          316,
+          130,
+          30
+        ],
+        "board": "9 人局 · 预女猎",
+        "boardSub": "三神三狼三民 · 经典入门",
+        "boardArtSvg": true,
+        "boardArtLabel": "9 人局 · 预女猎 版型插图",
+        "artRect": [
+          165,
+          99,
+          223,
+          146
+        ],
+        "artSize": [
+          223,
+          146
+        ],
+        "infoRect": [
+          396,
+          127,
+          335,
+          90
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 5,
+        "tokens": 5,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 0,
+        "boardCounter": "01 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "9 人 · 预女猎",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 740,
+          "sh": 360,
+          "iw": 740,
+          "ih": 360
+        }
+      },
+      "boardSheriff": {
+        "activeTab": "board",
+        "ariaSelected": [
+          "board"
+        ],
+        "navCount": 3,
+        "crumb": "选择版型",
+        "panes": {
+          "char": false,
+          "board": true,
+          "adv": false
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": [
+          165,
+          32,
+          566,
+          62
+        ],
+        "dockVisible": true,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 328,
+        "boardScrollable": true,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          17,
+          300,
+          130,
+          46
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          165,
+          99,
+          223,
+          146
+        ],
+        "artSize": [
+          223,
+          146
+        ],
+        "infoRect": [
+          396,
+          117,
+          335,
+          109
+        ],
+        "infoVisible": true,
+        "infoInViewport": true,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": true,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 740,
+          "sh": 360,
+          "iw": 740,
+          "ih": 360
+        }
+      },
+      "adv": {
+        "activeTab": "adv",
+        "ariaSelected": [
+          "adv"
+        ],
+        "navCount": 3,
+        "crumb": "高级设置",
+        "panes": {
+          "char": false,
+          "board": false,
+          "adv": true
+        },
+        "char": "林知夏",
+        "charMeta": "27岁 · 心理咨询师 · 温柔敏锐的倾听者",
+        "charPersona": "温柔敏锐的心理咨询师，习惯先听完再开口，善于捕捉别人话里的矛盾与情绪。",
+        "personaVis": true,
+        "heroSrc": "../assets/portraits/linzhixia.png",
+        "heroLoaded": true,
+        "heroSize": [
+          0,
+          0
+        ],
+        "heroTextOverflow": {
+          "sw": 0,
+          "cw": 0,
+          "sh": 0,
+          "ch": 0
+        },
+        "heroRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "charAmbientBg": "url(\"http://127.0.0.1:8199/assets/portraits/linzhixia.png\")",
+        "dockRect": null,
+        "dockVisible": false,
+        "dockScrollable": false,
+        "charIdx": 0,
+        "charCounter": "01 / 12",
+        "charSelectedInView": false,
+        "charScrollLeft": 0,
+        "charScrollWidth": 0,
+        "charClientWidth": 0,
+        "boardScrollLeft": 0,
+        "boardScrollable": false,
+        "charCards": 12,
+        "boardCards": 10,
+        "chatBtnVisible": true,
+        "chatBtnRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "chatBtnInViewport": false,
+        "chatBtnHit": false,
+        "chatBtnText": "\n                      💬\n                      和 林知夏 聊聊RealFaceXG 实时对话 · 按人设回应\n                      在线\n                    ",
+        "startText": "以 林知夏 入座 · 12 人局",
+        "startDisabled": false,
+        "startVisible": true,
+        "startHit": true,
+        "startRect": [
+          17,
+          300,
+          130,
+          46
+        ],
+        "board": "12 人局 · 狼王守卫 · 警长",
+        "boardSub": "四神四狼四民 · 狼王 + 守卫 + 警长",
+        "boardArtSvg": true,
+        "boardArtLabel": "12 人局 · 狼王守卫 · 警长 版型插图",
+        "artRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "artSize": [
+          0,
+          0
+        ],
+        "infoRect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "infoVisible": true,
+        "infoInViewport": false,
+        "infoInStage": true,
+        "blurbVis": false,
+        "rosterPills": 7,
+        "tokens": 7,
+        "tokensClipped": 0,
+        "infoTokenOverlap": 0,
+        "boardIdx": 9,
+        "boardCounter": "10 / 10",
+        "boardSelectedInView": false,
+        "llmCards": 2,
+        "thinkPills": 4,
+        "faceCards": 2,
+        "faceSelected": "lite",
+        "faceHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "faceDisabled": false,
+        "svcCount": 5,
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "navChar": "林知夏 · 心理咨询师",
+        "navBoard": "12 人 · 狼王守卫 · 警长",
+        "navAdv": "DeepSeek 1214 · 思考 高 · RealFace 轻量版",
+        "overflow": {
+          "sw": 740,
+          "sh": 360,
+          "iw": 740,
+          "ih": 360
+        }
+      },
+      "chat": {
+        "hidden": false,
+        "rect": [
+          0,
+          0,
+          740,
+          360
+        ],
+        "faceWrap": [
+          134,
+          158,
+          94,
+          94
+        ],
+        "faceCanvas": [
+          135,
+          159,
+          92,
+          92
+        ],
+        "log": [
+          350,
+          59,
+          378,
+          248
+        ],
+        "form": [
+          350,
+          307,
+          378,
+          45
+        ],
+        "input": [
+          402,
+          314,
+          259,
+          34
+        ],
+        "send": [
+          668,
+          314,
+          50,
+          34
+        ],
+        "mic": [
+          360,
+          314,
+          34,
+          34
+        ],
+        "close": [
+          684,
+          17,
+          32,
+          32
+        ],
+        "tip": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "badge": "RealFaceXG · 轻量版",
+        "status": "RealFaceXG 对话",
+        "greetingCount": 1,
+        "greeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+        "inputVis": true,
+        "sendVis": true,
+        "micVis": true,
+        "closeVis": true,
+        "tipVis": false,
+        "tipInside": false,
+        "overflow": {
+          "sw": 740,
+          "sh": 360,
+          "iw": 740,
+          "ih": 360
+        }
+      },
+      "errors": []
+    }
+  ],
+  "interactive": {
+    "v1_chat": {
+      "linGreeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+      "sawSpeaking": true,
+      "statusDuringSpeech": "正在说话…",
+      "firstReply": "收到，我是林知夏。这是第 1 条回应。",
+      "chatReqs": [
+        {
+          "char": "linzhixia",
+          "message": "今晚想聊点什么？",
+          "historyLen": 0
+        },
+        {
+          "char": "linzhixia",
+          "message": "再聊一句",
+          "historyLen": 2
+        },
+        {
+          "char": "zhouyu",
+          "message": "你好周屿",
+          "historyLen": 0
+        },
+        {
+          "char": "linzhixia",
+          "message": "重新开始",
+          "historyLen": 0
+        }
+      ],
+      "audioCalls": 1,
+      "zhouLog": [
+        "你好，我是周屿，调查记者。追问细节的逻辑控。今天想聊点什么？"
+      ],
+      "backCount": 4,
+      "cleared": [
+        "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？"
+      ],
+      "errors": []
+    },
+    "xr_chat": {
+      "linGreeting": "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？",
+      "sawSpeaking": true,
+      "statusDuringSpeech": "正在说话…",
+      "firstReply": "收到，我是林知夏。这是第 1 条回应。",
+      "chatReqs": [
+        {
+          "char": "linzhixia",
+          "message": "今晚想聊点什么？",
+          "historyLen": 0
+        },
+        {
+          "char": "linzhixia",
+          "message": "再聊一句",
+          "historyLen": 2
+        },
+        {
+          "char": "zhouyu",
+          "message": "你好周屿",
+          "historyLen": 0
+        },
+        {
+          "char": "linzhixia",
+          "message": "重新开始",
+          "historyLen": 0
+        }
+      ],
+      "audioCalls": 1,
+      "zhouLog": [
+        "你好，我是周屿，调查记者。追问细节的逻辑控。今天想聊点什么？"
+      ],
+      "backCount": 4,
+      "cleared": [
+        "你好，我是林知夏，心理咨询师。温柔敏锐的倾听者。今天想聊点什么？"
+      ],
+      "errors": []
+    },
+    "v1_engine": {
+      "initialHint": "轻量版 · 浏览器 WebGL2 渲染",
+      "initialSelected": "lite",
+      "standardCalls": 1,
+      "afterStd": {
+        "hint": "全量版 · RealFaceXG 已就绪（2.4s）",
+        "selected": "standard",
+        "stdState": "已就绪",
+        "liteState": "浏览器渲染",
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 全量版",
+        "stored": "standard",
+        "liteDisabled": false,
+        "stdDisabled": false
+      },
+      "stdChat": {
+        "badge": "RealFaceXG · 全量版",
+        "canvas": true,
+        "faceWrap": true
+      },
+      "backLite": {
+        "hint": "轻量版 · 浏览器 WebGL2 渲染",
+        "selected": "lite",
+        "stored": "lite",
+        "sum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版"
+      },
+      "liteChatBadge": "RealFaceXG · 轻量版",
+      "gameStarted": {
+        "active": true,
+        "chatHidden": true,
+        "hasCanvas": true
+      },
+      "consoleErrors": [],
+      "errors": []
+    },
+    "xr_engine": {
+      "initialHint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+      "initialSelected": "lite",
+      "standardCalls": 1,
+      "afterStd": {
+        "hint": "全量版已就绪（2.4s）· 3D 牌桌固定轻量立体人像",
+        "selected": "standard",
+        "stdState": "已就绪",
+        "liteState": "浏览器渲染",
+        "advSum": "DeepSeek 1214 · 思考 高 · RealFace 全量版",
+        "stored": "standard",
+        "liteDisabled": false,
+        "stdDisabled": false
+      },
+      "stdChat": {
+        "badge": "RealFaceXG · 全量版",
+        "canvas": true,
+        "faceWrap": true
+      },
+      "backLite": {
+        "hint": "轻量版 · 浏览器 WebGL2 渲染（对话与 3D 牌桌通用）",
+        "selected": "lite",
+        "stored": "lite",
+        "sum": "DeepSeek 1214 · 思考 高 · RealFace 轻量版"
+      },
+      "liteChatBadge": "RealFaceXG · 轻量版",
+      "gameStarted": {
+        "active": true,
+        "chatHidden": true,
+        "hasCanvas": false
+      },
+      "consoleErrors": [],
+      "errors": []
+    }
+  },
+  "errors": []
+}

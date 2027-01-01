@@ -41,6 +41,13 @@ function storedVolume() {
 let volume = storedVolume();
 let ttsAvailable = false;
 let faceReady = false;
+// RealFace 引擎选择（大厅高级设置）：lite=轻量版（浏览器 WebGL2）/ standard=全量标准版（RealFaceXG 服务端帧）
+// 与 XR 共用同一个 localStorage 键；地址栏 ?face= 仅作为初始覆盖（优先于已存选择）。
+const FACE_ENGINE_KEY = 'werewolf.faceEngine';
+let selectedFaceEngine = null;
+let faceEngineBusy = false;
+let faceEngineError = '';
+let faceEnsurePromise = null;
 
 let seatsBuilt = false;
 let queue = [];
@@ -175,6 +182,38 @@ function faceModeOverride() {
   } catch (e) {}
   return null;
 }
+function storedFaceEngine() {
+  try {
+    const v = localStorage.getItem(FACE_ENGINE_KEY);
+    return (v === 'lite' || v === 'standard') ? v : null;
+  } catch (e) { return null; }
+}
+function persistFaceEngine(mode) {
+  try { localStorage.setItem(FACE_ENGINE_KEY, mode); } catch (e) {}
+}
+function faceServerEnabled() {
+  const f = health && health.face;
+  return !(f && (f.enabled === false || f.mode === 'off'));
+}
+function faceStandardReady(f = health && health.face) {
+  if (!f) return false;
+  if (typeof f.standard_ready === 'boolean') return f.standard_ready;
+  return !!(f.ready && f.mode === 'standard');
+}
+function effectiveFaceEngine() {
+  const f = health && health.face;
+  if (f && (f.enabled === false || f.mode === 'off')) return 'off';
+  if (selectedFaceEngine === 'lite' || selectedFaceEngine === 'standard') return selectedFaceEngine;
+  return f && f.mode === 'standard' ? 'standard' : 'lite';
+}
+function computeFaceReady() {
+  const f = health && health.face;
+  const eng = effectiveFaceEngine();
+  if (eng === 'off') return false;
+  if (eng === 'standard') return faceStandardReady(f);
+  if (eng === 'lite') return !(f && (f.enabled === false || f.mode === 'off'));
+  return false;
+}
 
 const face = {
   person: null,
@@ -184,7 +223,8 @@ const face = {
   photo: null,
   frame: null,
   inited: false,
-  mode: null,        // 'lite' | 'standard'
+  gesturesBound: false,
+  mode: null,        // 'lite' | 'standard' | 'off'
   ready: null,       // buildRenderer() 的 Promise
   hintShown: false,
   hintTimer: 0,
@@ -196,7 +236,8 @@ const face = {
     this.photo = $('#stage-photo');
     this.frame = $('#stage-frame');
     // 手势：轻量版仅点眼睛闭眼 / 点脸微笑 / 双击回正（无拖拽转头）；标准版保持原样不响应
-    if (this.frame) {
+    if (this.frame && !this.gesturesBound) {
+      this.gesturesBound = true;
       bindFaceGestures(this.frame, {
         canvas: this.canvas,
         getPerson: () => this.person || (state && state.human && state.human.char) || 'linzhixia',
@@ -220,11 +261,11 @@ const face = {
   // 创建渲染器：health.face.mode === 'lite' 走浏览器内轻量渲染（../rf/game-lite.js + assets/lite-faces/<id>.json），
   // 否则沿用 frames.js + /preview + /chat-frames 的服务端渲染。
   async buildRenderer() {
-    let mode = faceModeOverride();
-    if (!mode && !health) { try { await refreshHealth(); } catch (e) {} }
-    mode = mode || (health && health.face && health.face.mode) || 'standard';
-    this.mode = mode === 'lite' ? 'lite' : 'standard';
-    if (this.frame) this.frame.dataset.faceMode = this.mode;
+    if (!health) { try { await refreshHealth(); } catch (e) {} }
+    const mode = effectiveFaceEngine();
+    this.mode = mode;
+    if (this.frame) this.frame.dataset.faceMode = mode;
+    if (mode === 'off') { this.renderer = null; return; }
     if (this.mode === 'lite') {
       try {
         const mod = await loadLiteModule();
@@ -246,6 +287,7 @@ const face = {
       }
     } else {
       try {
+        globalThis.__RF_FRAME_BASE__ = new URL('./', location.href).href;
         const mod = await loadStandardModule();
         this.renderer = mod.portrait(
           this.canvas,
@@ -269,6 +311,19 @@ const face = {
       }
     }
     this.refreshPreview();
+  },
+  release() {
+    try { this.renderer?.stop(); } catch (e) {}
+    this.renderer = null; this.inited = false; this.ready = null; this.mode = null; this.person = null;
+    this.hintShown = false;
+    if (this.canvas) {
+      const fresh = this.canvas.cloneNode(false);
+      this.canvas.replaceWith(fresh);
+      this.canvas = null;
+    }
+    if (this.frame) { this.frame.classList.remove('turnable', 'lite-face'); delete this.frame.dataset.faceMode; }
+    const hint = $('#stage-face-hint');
+    if (hint) hint.hidden = true;
   },
   maybeHint() {
     if (this.hintShown || this.mode !== 'lite') return;
@@ -647,13 +702,15 @@ function updateLobbyAdvSummary() {
   const opts = (meta && meta.thinking_options) || [];
   const th = opts.find((x) => x.id === selectedThinking);
   if (cur && cur.thinking && th) parts.push(`思考 ${th.name}`);
-  const f = health && health.face;
-  if (f) parts.push(f.mode === 'lite' ? '轻量数字人' : (f.ready ? '标准数字人' : '数字人未就绪'));
+  const eng = effectiveFaceEngine();
+  if (eng === 'standard') parts.push(faceStandardReady(health && health.face) ? 'RealFace 全量版' : 'RealFace 全量版(启动中)');
+  else if (eng === 'lite') parts.push('RealFace 轻量版');
+  else parts.push('数字人已关闭');
   const text = parts.join(' · ');
   const el = $('#lg-adv-sum');
   if (el) { el.textContent = text; el.title = text; }
   const nav = $('#nav-adv-val');
-  if (nav) nav.textContent = text || 'AI 引擎 · 思考强度 · 服务状态';
+  if (nav) nav.textContent = text || 'AI 引擎 · 思考强度 · RealFace 引擎';
 }
 
 function setupGalleryScroll(viewport) {
@@ -767,6 +824,7 @@ function renderLobby() {
   });
   renderBoardUI();
   renderLlmRow();
+  renderFaceEngineRow();
   const first = meta.characters[0];
   if (first) selectAvatar(first.id, { snap: false });
   else updateStartBtn();
@@ -824,6 +882,120 @@ function renderThinkRow() {
   }));
 }
 
+function renderFaceEngineRow() {
+  const row = $('#face-engine-row');
+  if (!row) return;
+  const opts = [
+    { id: 'standard', name: '全量版', tag: 'RealFaceXG', sub: '服务端实时口型 · 表情更细腻', state: '按需启动' },
+    { id: 'lite', name: '轻量版', tag: '默认', sub: '浏览器 WebGL2 渲染 · 高并发省算力', state: '浏览器渲染' },
+  ];
+  row.innerHTML = opts.map((o) => `
+    <button type="button" class="face-card" data-face-engine="${o.id}" aria-pressed="false">
+      <span class="fc-title">${o.name}<span class="fc-tag">${o.tag}</span></span>
+      <span class="fc-sub">${o.sub}</span>
+      <span class="fc-state" id="fc-state-${o.id}">${o.state}</span>
+    </button>`).join('');
+  $$('.face-card', row).forEach((b) => b.addEventListener('click', () => selectFaceEngine(b.dataset.faceEngine)));
+  renderFaceEngineUI();
+}
+
+function renderFaceEngineUI() {
+  const row = $('#face-engine-row');
+  if (!row) return;
+  const usable = faceServerEnabled();
+  const eng = effectiveFaceEngine();
+  $$('.face-card', row).forEach((el) => {
+    const chosen = usable && eng === el.dataset.faceEngine;
+    el.classList.toggle('selected', chosen);
+    el.disabled = !usable;
+    el.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+  });
+  const f = health && health.face;
+  const ready = faceStandardReady(f);
+  const stStd = $('#fc-state-standard');
+  if (stStd) stStd.textContent = ready ? '已就绪' : (faceEngineBusy || (f && f.alive) ? '加载中…' : ((faceEngineError || (f && f.error)) ? '启动失败' : '按需启动'));
+  const stLite = $('#fc-state-lite');
+  if (stLite) stLite.textContent = '浏览器渲染';
+  const hint = $('#face-engine-hint');
+  if (hint) {
+    hint.title = '';
+    if (!usable) {
+      hint.textContent = '服务端已关闭数字人（--no-face）';
+    } else if (eng === 'standard') {
+      if (ready) hint.textContent = (f && f.load_s) ? `全量版 · RealFaceXG 已就绪（${Number(f.load_s).toFixed(1)}s）` : '全量版 · RealFaceXG 已就绪';
+      else if (faceEngineBusy || (f && f.alive)) hint.textContent = '全量版加载中…（首次约 2–8 秒）';
+      else if (faceEngineError || (f && f.error)) { hint.textContent = '全量版启动失败，可切回轻量版'; hint.title = faceEngineError || (f && f.error) || ''; }
+      else hint.textContent = '全量版 · 服务端实时口型';
+    } else {
+      hint.textContent = '轻量版 · 浏览器 WebGL2 渲染';
+    }
+  }
+  updateLobbyAdvSummary();
+}
+
+function selectFaceEngine(mode) {
+  if (mode !== 'lite' && mode !== 'standard') return;
+  if (!faceServerEnabled()) return;
+  selectedFaceEngine = mode;
+  faceEngineError = '';
+  persistFaceEngine(mode);
+  faceReady = computeFaceReady();
+  if (face.inited) face.release();
+  renderFaceEngineUI();
+  renderServices();
+  if (typeof rebuildChatFaceForEngine === 'function') rebuildChatFaceForEngine();
+  if (mode === 'standard' && !faceStandardReady(health && health.face)) ensureStandardWorker();
+}
+
+function ensureStandardWorker() {
+  if (faceEnsurePromise) return faceEnsurePromise;
+  faceEnsurePromise = (async () => {
+    faceEngineBusy = true;
+    faceEngineError = '';
+    renderFaceEngineUI();
+    try {
+      const res = await api('POST', 'api/face/standard', {});
+      if (!res.ok) {
+        faceEngineError = (res.data && res.data.error) || '全量版启动失败';
+        return;
+      }
+      if (res.data && res.data.face) {
+        health = { ...(health || {}), face: res.data.face };
+        faceReady = computeFaceReady();
+        renderServices();
+      }
+      renderFaceEngineUI();
+      const deadline = Date.now() + 90000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 600));
+        await refreshHealth({ fresh: true });
+        const ff = health && health.face;
+        if (ff && faceStandardReady(ff)) break;
+        if (ff && ff.error && !ff.alive) { faceEngineError = ff.error; break; }
+        if (!ff || ff.enabled === false) { faceEngineError = '服务端已关闭数字人'; break; }
+      }
+    } catch (e) {
+      faceEngineError = String((e && e.message) || e || '全量版启动失败');
+    } finally {
+      faceEngineBusy = false;
+      faceReady = computeFaceReady();
+      renderFaceEngineUI();
+      renderServices();
+    }
+  })().finally(() => { faceEnsurePromise = null; });
+  return faceEnsurePromise;
+}
+
+function maybeAutoEnsureStandard() {
+  if (faceEnsurePromise || faceEngineBusy) return;
+  const f = health && health.face;
+  if (!f || f.enabled === false || f.mode === 'off') return;
+  if (effectiveFaceEngine() !== 'standard') return;
+  if (faceStandardReady(f)) return;
+  if (faceEngineError) return;
+  ensureStandardWorker();
+}
+
 function currentBoard() {
   if (!meta) return null;
   const boards = (meta.boards && meta.boards.length) ? meta.boards : [meta.board];
@@ -845,81 +1017,101 @@ function boardIllustration(b) {
   const hasIdiot = seats.some((x) => /白痴/.test(x.name));
   const sheriff = boardHasSheriff(b);
   const accent = hasWolfKing ? '#f08f7c' : hasGuard ? '#8ec5ff' : hasIdiot ? '#b7a6ff' : sheriff ? '#f0c36e' : '#e8b96a';
-  const sky1 = hasWolfKing ? '#200d16' : sheriff ? '#171328' : '#091226';
-  const sky2 = hasWolfKing ? '#412030' : sheriff ? '#2a2044' : '#1b3159';
+  const sky1 = hasWolfKing ? '#1e0b15' : sheriff ? '#141126' : '#071023';
+  const sky2 = hasWolfKing ? '#3d1d2d' : sheriff ? '#282043' : '#183057';
   const roleMeta = {
     '狼人': ['狼', '#f08f7c'], '狼王': ['狼王', '#ff9a83'], '预言家': ['预', '#f3d8a8'],
     '女巫': ['巫', '#c4b1ff'], '猎人': ['猎', '#f0b084'], '守卫': ['守', '#8ec5ff'],
     '白痴': ['白', '#d5c8ff'], '平民': ['民', '#b9c4d8'],
   };
-  const gap = seats.length >= 7 ? 59 : seats.length >= 6 ? 64 : 72;
-  const startX = 280 - Math.max(0, seats.length - 1) * gap / 2;
+  const n = seats.length;
+  const perRow = n > 6 ? 4 : Math.max(1, Math.ceil(n / 2));
   const tokens = seats.map((s, i) => {
     const m = roleMeta[s.name] || [String(s.name || '?').slice(0, 1), '#b9c4d8'];
-    const size = m[0].length > 1 ? 10.5 : 15;
-    const x = (startX + i * gap).toFixed(1);
-    return `<g transform="translate(${x} 376)">
-      <circle r="19" fill="rgba(9,12,22,.88)" stroke="${m[1]}" stroke-width="1.5"/>
+    const size = m[0].length > 1 ? 10 : 15;
+    const row = Math.floor(i / perRow);
+    const col = i % perRow;
+    const x = 140 + col * 52;
+    const y = 326 + row * 54;
+    return `<g class="role-token" transform="translate(${x} ${y})">
+      <circle cy="2" r="19" fill="#04070d" opacity="0.55"/>
+      <circle r="18" fill="rgba(7,10,18,.9)" stroke="${m[1]}" stroke-width="1.6"/>
       <text y="${m[0].length > 1 ? 4 : 5}" text-anchor="middle" font-size="${size}" font-weight="700" fill="${m[1]}" font-family="'Songti SC','STSong','Noto Serif SC',serif">${escapeHtml(m[0])}</text>
-      <text y="31" text-anchor="middle" font-size="9.5" fill="#aeb9ce">×${s.count}</text>
+      <text y="27" text-anchor="middle" font-size="10" fill="#c3cee1">×${s.count}</text>
     </g>`;
   }).join('');
-  const stars = [[36,52,1.2,.5],[78,96,1.6,.7],[120,38,1,.4],[168,74,1.3,.6],[212,32,1.1,.45],[252,88,1.5,.6],[296,54,1.2,.5],[336,26,1,.4],[496,58,1.3,.5],[524,128,1,.4],[484,178,1.2,.35],[58,152,1.2,.4],[142,132,1,.35],[282,142,1.1,.4],[354,112,1,.3]]
-    .map(([x, y, r, o]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#dfe9ff" opacity="${o}"/>`).join('');
-  const pillW = sheriff ? 128 : 88;
-  const pillText = `${b.players} 人局${sheriff ? ' · 警长' : ''}`;
-  return `<svg viewBox="0 0 560 420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeHtml(b.name)} 版型插图">
+  const starPts = [[32,42,1.2,.5],[74,84,1.7,.7],[112,34,1,.38],[150,66,1.3,.58],[196,26,1.1,.45],[236,78,1.5,.58],
+    [276,40,1.2,.5],[312,94,1,.4],[350,30,1.3,.48],[392,70,1.1,.4],[438,34,1.5,.55],[486,182,1.2,.35],
+    [556,52,1.4,.5],[604,92,1.2,.5],[618,38,1,.36],[576,142,1,.34],[48,132,1.2,.42],[98,176,1.4,.36],
+    [276,138,1.1,.34],[348,110,1.1,.3],[526,208,1,.3],[152,112,1,.32],[612,182,1.1,.3],[330,188,1,.26]]
+    .map(([x, y, r, o]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#e6efff" opacity="${o}"/>`).join('');
+  const embers = [[446,196,2],[468,236,1.5],[398,250,1.4],[554,178,1.6],[372,292,1.5],[590,244,1.2],[418,264,1.2],[332,224,1.1]]
+    .map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${accent}" opacity=".45"/>`).join('');
+  return `<svg viewBox="0 0 640 420" preserveAspectRatio="xMidYMax slice" role="img" aria-label="${escapeHtml(b.name)} 版型插图">
     <defs>
       <linearGradient id="bdSky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="${sky1}"/><stop offset=".55" stop-color="${sky2}"/><stop offset="1" stop-color="#070b14"/>
+        <stop offset="0" stop-color="${sky1}"/><stop offset=".52" stop-color="${sky2}"/><stop offset="1" stop-color="#060a13"/>
       </linearGradient>
-      <radialGradient id="bdMoonGlow"><stop offset="0" stop-color="${accent}" stop-opacity=".42"/><stop offset=".45" stop-color="${accent}" stop-opacity=".13"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></radialGradient>
+      <radialGradient id="bdMoonGlow"><stop offset="0" stop-color="${accent}" stop-opacity=".45"/><stop offset=".42" stop-color="${accent}" stop-opacity=".14"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></radialGradient>
       <radialGradient id="bdMoon" cx=".36" cy=".34" r=".72"><stop offset="0" stop-color="#fff9e6"/><stop offset=".62" stop-color="#f3d8a8"/><stop offset="1" stop-color="#d8a655"/></radialGradient>
-      <linearGradient id="bdFar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#182746"/><stop offset="1" stop-color="#0a1222"/></linearGradient>
-      <linearGradient id="bdHill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1526"/><stop offset="1" stop-color="#05070e"/></linearGradient>
+      <linearGradient id="bdFar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2d52"/><stop offset="1" stop-color="#0a1325"/></linearGradient>
+      <linearGradient id="bdMid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1830"/><stop offset="1" stop-color="#070d1a"/></linearGradient>
+      <linearGradient id="bdHill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1425"/><stop offset="1" stop-color="#04070e"/></linearGradient>
       <linearGradient id="bdFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#05070e" stop-opacity="0"/><stop offset="1" stop-color="#05070e" stop-opacity=".92"/></linearGradient>
+      <linearGradient id="bdRiver" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="${accent}" stop-opacity=".34"/><stop offset=".55" stop-color="#7ea9df" stop-opacity=".14"/><stop offset="1" stop-color="#7ea9df" stop-opacity="0"/></linearGradient>
+      <radialGradient id="bdVig" cx=".5" cy=".44" r=".78"><stop offset=".55" stop-color="#03060c" stop-opacity="0"/><stop offset="1" stop-color="#03060c" stop-opacity=".6"/></radialGradient>
     </defs>
-    <rect width="560" height="420" fill="url(#bdSky)"/>
-    ${stars}
-    <circle cx="426" cy="104" r="136" fill="url(#bdMoonGlow)"/>
-    <circle cx="426" cy="104" r="58" fill="url(#bdMoon)"/>
-    <circle cx="405" cy="86" r="13" fill="#c18e45" opacity=".16"/>
-    <circle cx="446" cy="122" r="18" fill="#c18e45" opacity=".13"/>
-    <circle cx="438" cy="76" r="8" fill="#c18e45" opacity=".14"/>
-    <circle cx="404" cy="126" r="6" fill="#c18e45" opacity=".12"/>
-    <path d="M0 268 L66 212 L126 254 L198 196 L270 250 L340 208 L414 256 L486 214 L560 258 L560 420 L0 420 Z" fill="url(#bdFar)" opacity=".92"/>
-    <path d="M0 298 L96 262 L182 290 L268 252 L360 292 L448 258 L560 296 L560 420 L0 420 Z" fill="#0b1527" opacity=".96"/>
-    <g fill="#080d19">
-      <rect x="96" y="292" width="58" height="42"/><path d="M86 294 L125 260 L164 294 Z"/><rect x="146" y="270" width="9" height="20"/>
-      <rect x="168" y="306" width="52" height="35"/><path d="M160 308 L194 279 L228 308 Z"/>
-      <rect x="236" y="282" width="30" height="62"/><path d="M232 284 L251 238 L270 284 Z"/>
-      <rect x="278" y="300" width="64" height="40"/><path d="M270 302 L310 268 L350 302 Z"/><rect x="325" y="268" width="8" height="22"/>
+    <rect width="640" height="420" fill="url(#bdSky)"/>
+    ${starPts}
+    <ellipse cx="404" cy="98" rx="230" ry="104" fill="${accent}" opacity=".055"/>
+    <circle cx="492" cy="112" r="142" fill="url(#bdMoonGlow)"/>
+    <circle cx="492" cy="112" r="54" fill="none" stroke="${accent}" stroke-opacity=".24" stroke-width="1.2"/>
+    <circle cx="492" cy="112" r="46" fill="url(#bdMoon)"/>
+    <circle cx="474" cy="96" r="11" fill="#c18e45" opacity=".16"/>
+    <circle cx="508" cy="128" r="15" fill="#c18e45" opacity=".13"/>
+    <circle cx="502" cy="86" r="7" fill="#c18e45" opacity=".14"/>
+    <circle cx="470" cy="130" r="5" fill="#c18e45" opacity=".12"/>
+    <g fill="#dfe9ff" opacity=".09">
+      <path d="M356 136 Q388 122 424 132 Q456 140 494 132 Q520 126 548 136 Q516 148 478 146 Q438 144 400 148 Q372 150 356 136 Z"/>
+      <path d="M60 190 Q104 178 148 188 Q186 196 224 188 Q190 204 142 200 Q102 198 60 190 Z"/>
     </g>
-    <g fill="#f3c56e" opacity=".82">
-      <rect x="110" y="304" width="9" height="12" rx="1"/><rect x="132" y="304" width="9" height="12" rx="1"/>
-      <rect x="182" y="317" width="8" height="10" rx="1"/><rect x="202" y="317" width="8" height="10" rx="1"/>
-      <rect x="248" y="296" width="7" height="13" rx="1"/>
-      <rect x="294" y="312" width="9" height="11" rx="1"/><rect x="318" y="312" width="9" height="11" rx="1"/>
+    <path d="M0 270 L54 216 L104 250 L162 192 L222 244 L282 204 L344 250 L406 202 L468 242 L528 210 L640 262 L640 420 L0 420 Z" fill="url(#bdFar)" opacity=".92"/>
+    <path d="M0 298 L92 258 L178 284 L262 250 L346 288 L432 254 L520 286 L640 256 L640 420 L0 420 Z" fill="url(#bdMid)" opacity=".98"/>
+    <g fill="#080e1b">
+      <rect x="146" y="286" width="52" height="36"/><path d="M137 288 L172 258 L207 288 Z"/><rect x="189" y="266" width="8" height="18"/>
+      <rect x="212" y="298" width="46" height="30"/><path d="M204 300 L235 274 L266 300 Z"/>
+      <rect x="264" y="272" width="26" height="58"/><path d="M260 274 L277 228 L294 274 Z"/><rect x="275" y="214" width="4" height="16"/>
+      <rect x="298" y="290" width="56" height="36"/><path d="M290 292 L326 260 L362 292 Z"/><rect x="342" y="258" width="7" height="20"/>
+    </g>
+    <g fill="#f3c56e" opacity=".86">
+      <rect x="158" y="296" width="8" height="11" rx="1"/><rect x="178" y="296" width="8" height="11" rx="1"/>
+      <rect x="224" y="308" width="7" height="10" rx="1"/><rect x="242" y="308" width="7" height="10" rx="1"/>
+      <rect x="272" y="286" width="6" height="12" rx="1"/>
+      <rect x="312" y="302" width="8" height="10" rx="1"/><rect x="334" y="302" width="8" height="10" rx="1"/>
     </g>
     <g fill="#070d18">
-      <path d="M24 334 L38 284 L52 334 Z"/><path d="M18 310 L38 256 L58 310 Z"/>
-      <path d="M56 336 L72 278 L88 336 Z"/><path d="M50 308 L72 246 L94 308 Z"/>
-      <path d="M362 330 L374 292 L386 330 Z"/><path d="M400 326 L410 296 L420 326 Z"/>
+      <path d="M20 318 L34 270 L48 318 Z"/><path d="M14 296 L34 244 L54 296 Z"/>
+      <path d="M52 322 L68 264 L84 322 Z"/><path d="M46 294 L68 232 L90 294 Z"/>
+      <path d="M88 326 L100 286 L112 326 Z"/>
+      <path d="M374 318 L386 278 L398 318 Z"/><path d="M402 324 L412 292 L422 324 Z"/>
+      <path d="M112 330 L122 296 L132 330 Z"/>
     </g>
-    <rect y="300" width="560" height="58" fill="#a9c1e8" opacity=".045"/>
-    <path d="M0 338 Q120 306 244 334 Q366 360 560 318 L560 420 L0 420 Z" fill="url(#bdHill)"/>
-    <g fill="#050810">
-      <path d="M450 316 Q470 308 492 318 Q528 312 542 280 Q548 300 528 324 Q514 336 484 332 Z"/>
-      <path d="M430 292 Q446 262 474 260 Q498 266 502 292 Q503 308 492 324 L498 346 L485 346 L478 322 Q458 326 440 312 L436 346 L423 346 L428 314 Q424 302 430 292 Z"/>
-      <path d="M433 297 Q426 266 408 246 L386 232 L396 225 L370 204 L390 210 L398 184 L414 210 Q434 216 446 238 Q453 252 449 274 Z"/>
-      <path d="M418 210 L423 180 L438 208 Z"/>
-      <path d="M388 232 L366 231 L386 243 Z"/>
+    <path d="M0 318 Q112 290 236 312 Q360 336 492 300 Q570 280 640 292 L640 360 Q540 346 420 352 Q240 362 0 346 Z" fill="#a9c1e8" opacity=".05"/>
+    <path d="M0 334 Q130 300 258 326 Q390 352 640 306 L640 420 L0 420 Z" fill="url(#bdHill)"/>
+    <path d="M332 332 Q346 348 324 365 Q306 380 326 420 L388 420 Q350 386 372 368 Q394 350 356 332 Z" fill="url(#bdRiver)"/>
+    <path d="M342 344 Q350 362 334 380 Q320 396 344 420 L356 420 Q334 394 348 378 Q366 358 350 344 Z" fill="${accent}" opacity=".1"/>
+    <path d="M452 334 Q496 314 556 306 L640 294 L640 420 L424 420 Z" fill="#04070d"/>
+    <g fill="#04070d">
+      <path d="M542 300 Q566 288 588 268 Q596 288 578 306 Q562 322 546 318 Z"/>
+      <path d="M500 296 Q512 270 536 268 Q556 270 562 288 Q566 300 558 314 L562 338 L550 338 L545 314 Q528 318 512 304 L508 338 L495 338 L499 312 Q491 308 486 298 L476 292 L491 290 L494 278 Z"/>
+      <path d="M514 274 Q507 254 498 238 L484 220 L495 222 L479 198 L499 208 Q520 218 530 238 Q535 250 526 266 Z"/>
+      <path d="M494 212 L496 188 L511 210 Z"/>
+      <path d="M479 218 L456 214 L477 230 Z"/>
     </g>
-    <path d="M0 322 Q140 360 280 350 Q430 338 560 346 L560 420 L0 420 Z" fill="url(#bdFade)"/>
-    <g transform="translate(28 26)">
-      <rect width="${pillW}" height="30" rx="15" fill="rgba(9,12,22,.7)" stroke="${accent}" stroke-opacity=".55"/>
-      <text x="${pillW / 2}" y="20" text-anchor="middle" font-size="12.5" font-weight="700" fill="${accent}" font-family="'PingFang SC','Microsoft YaHei',sans-serif">${pillText}</text>
-    </g>
+    <circle cx="512" cy="236" r="2.1" fill="${accent}" opacity=".95"/>
+    <path d="M0 340 Q150 376 306 358 Q470 338 640 352 L640 420 L0 420 Z" fill="url(#bdFade)"/>
+    ${embers}
+    <rect width="640" height="420" fill="url(#bdVig)" pointer-events="none"/>
     ${tokens}
   </svg>`;
 }
@@ -1012,6 +1204,17 @@ function selectAvatar(id, opts = {}) {
       heroImg.src = lobbyAsset(c.portrait || c.thumb);
       heroImg.alt = c.name;
     }
+    const ambient = $('#char-ambient');
+    if (ambient) ambient.style.backgroundImage = `url("${lobbyAsset(c.portrait || c.thumb)}")`;
+    const personaEl = $('#char-persona');
+    if (personaEl) {
+      personaEl.textContent = c.persona || c.style || '';
+      personaEl.title = [c.persona, c.style].filter(Boolean).join('\n');
+    }
+    const chatLabel = $('#btn-char-chat-label');
+    if (chatLabel) chatLabel.textContent = `和 ${c.name} 聊聊`;
+    const chatBtn = $('#btn-char-chat');
+    if (chatBtn) chatBtn.setAttribute('aria-label', `和 ${c.name} 对话`);
     const sideImg = $('#side-picked-img');
     if (sideImg) { sideImg.src = lobbyAsset(c.thumb); sideImg.alt = ''; }
     const sideName = $('#side-picked-name');
@@ -1035,7 +1238,14 @@ function renderServices() {
   const engines = Array.isArray(h.llms) ? h.llms : [];
   const ttsOk = !!(h.tts && h.tts.available && h.tts.enabled !== false);
   const f = h.face || {};
-  const fLite = f.mode === 'lite';   // 轻量版：浏览器内 WebGL2 渲染，服务端不跑 LivePortrait worker
+  const eng = effectiveFaceEngine();
+  const stdReady = faceStandardReady(f);
+  const stdLoading = !stdReady && (faceEngineBusy || f.alive === true);
+  const faceSvc = (eng === 'off' || f.enabled === false || f.mode === 'off')
+    ? `<div class="svc"><span class="dot bad"></span>数字人<b>已关闭</b></div>`
+    : (eng === 'standard'
+      ? `<div class="svc"><span class="dot ${stdReady ? 'ok' : (stdLoading ? 'wait' : 'bad')}"></span>RealFace 全量版<b>${stdReady ? '就绪' : (stdLoading ? '加载中…' : '未启动')}</b></div>`
+      : `<div class="svc"><span class="dot ${h.face ? 'ok' : 'wait'}"></span>RealFace 轻量版<b>浏览器渲染</b></div>`);
   const asr = h.asr || {};
   const llmRows = engines.length
     ? engines.map((e) => `<div class="svc"><span class="dot ${e.ok ? 'ok' : 'bad'}"></span>${escapeHtml(e.name || e.id)}<b>${e.ok ? '在线' : '离线'}</b></div>`).join('')
@@ -1047,23 +1257,25 @@ function renderServices() {
       语音合成<b>${ttsOk ? 'Qwen3-TTS · 在线' : '不可用'}</b></div>
     <div class="svc"><span class="dot ${asr.ready ? 'ok' : (asr.alive ? 'wait' : 'bad')}"></span>
       语音识别<b>${asrTxt}</b></div>
-    <div class="svc"><span class="dot ${f.ready ? 'ok' : (f.alive ? 'wait' : 'bad')}"></span>
-      ${fLite ? '轻量数字人' : 'RealFaceXG'}<b>${f.ready ? (fLite ? '浏览器渲染' : '数字人 · 就绪') : (f.alive ? '加载中…' : '未启动')}</b></div>`;
+    ${faceSvc}`;
   updateLobbyAdvSummary();
 }
 
-async function refreshHealth() {
+async function refreshHealth(opts = {}) {
   const wasReady = faceReady;
   try {
-    const r = await fetch('api/health');
+    const r = await fetch(opts.fresh ? 'api/health?fresh=1' : 'api/health');
     health = await r.json();
   } catch (e) {
     health = null;
   }
   ttsAvailable = !!(health && health.tts && health.tts.available && health.tts.enabled !== false);
-  faceReady = !!(health && health.face && health.face.ready);
+  faceReady = computeFaceReady();
   if (faceReady && !wasReady && sid) face.refreshPreview();
+  renderFaceEngineUI();
   renderServices();
+  maybeAutoEnsureStandard();
+  if (typeof syncChatFaceEngine === 'function') syncChatFaceEngine();
   updateSoundBtn();
   return health;
 }
@@ -1096,6 +1308,7 @@ function setVolume(percent, persist = true) {
 // ------------------------------ 开局 / 恢复 ------------------------------
 async function startGame() {
   if (!selectedAvatar || !meta) return;
+  if (chatState.open) closeLobbyChat();
   audio.ensure();
   const btn = $('#btn-start');
   btn.disabled = true;
@@ -2921,6 +3134,511 @@ function showEndOverlay(tab = 'roles') {
   renderDraftBox();
 }
 
+// ------------------------------ 大厅 RealFaceXG 对话 ------------------------------
+// 每个角色独立的内存对话线程：切换角色互不串线，绝不把对局状态/身份带给大厅闲聊后端。
+const LOBBY_CHAT_MAX_HISTORY = 12;
+const LOBBY_CHAT_MAX_INPUT = 500;
+const lobbyChats = new Map();
+const chatState = {
+  open: false,
+  char: null,
+  pending: false,
+  reqSeq: 0,
+  faceGen: 0,
+  faceModeWanted: null,
+  engineSeen: null,
+  facePromise: null,
+  renderer: null,
+  rendererMode: null,
+  caption: null,
+  playGen: 0,
+  audioCtrl: null,
+  source: null,
+  raf: 0,
+  pendingSpeak: false,
+  speaking: false,
+  finishSpeech: null,
+  rec: null,
+  micBusy: false,
+};
+
+function chatChar(id) {
+  return ((meta && meta.characters) || []).find((x) => x.id === id) || null;
+}
+function chatGreeting(c) {
+  if (!c) return '你好。';
+  const tag = String(c.tagline || '').trim();
+  const tagLine = tag ? (/[。.!！?？]$/.test(tag) ? tag : `${tag}。`) : '';
+  const job = String(c.job || '').trim();
+  return `你好，我是${c.name}${job ? `，${job}` : ''}。${tagLine}今天想聊点什么？`;
+}
+function setChatStatus(text) {
+  const el = $('#chat-status');
+  if (el) el.textContent = text;
+}
+function setChatFaceDot(kind) {
+  const dot = $('#chat-face-dot');
+  if (!dot) return;
+  dot.classList.toggle('speaking', kind === 'speaking');
+  dot.classList.toggle('waiting', kind === 'waiting');
+}
+function updateChatFaceBadge(mode, ready = false) {
+  const label = $('#chat-face-mode');
+  const canvas = $('#chat-face');
+  let text = 'RealFaceXG';
+  if (mode === 'lite') text = 'RealFaceXG · 轻量版';
+  else if (mode === 'standard') text = ready ? 'RealFaceXG · 全量版' : 'RealFaceXG · 全量版连接中…';
+  else if (mode === 'standard-loading') text = 'RealFaceXG · 全量版启动中…';
+  else if (mode === 'lite-fallback') text = 'RealFaceXG · 轻量版（回退）';
+  else if (mode === 'off') text = '数字人已关闭';
+  else if (mode === 'fallback') text = 'RealFaceXG · 静态人像';
+  if (label) label.textContent = text;
+  if (canvas) canvas.hidden = !ready;
+  if (mode === 'off' || mode === 'fallback' || mode === 'lite-fallback' && !ready) setChatFaceDot('idle');
+  else if (!ready) setChatFaceDot('waiting');
+  else if (!chatState.speaking) setChatFaceDot('idle');
+}
+function appendChatBubble(role, text, opts = {}) {
+  const log = $('#chat-log');
+  if (!log) return null;
+  let el;
+  if (opts.typing) {
+    el = document.createElement('div');
+    el.className = 'chat-msg assistant typing';
+    el.innerHTML = '<i></i><i></i><i></i>';
+  } else if (role === 'error') {
+    el = document.createElement('div');
+    el.className = 'chat-msg error';
+    el.textContent = text;
+  } else {
+    el = document.createElement('div');
+    el.className = `chat-msg ${role === 'user' ? 'user' : 'assistant'}`;
+    el.textContent = text;
+  }
+  log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+  return el;
+}
+function renderChatThread(charId) {
+  const log = $('#chat-log');
+  if (!log) return;
+  log.innerHTML = '';
+  const thread = lobbyChats.get(charId) || [];
+  if (!thread.length) {
+    appendChatBubble('assistant', chatGreeting(chatChar(charId)));
+    return;
+  }
+  thread.forEach((m) => appendChatBubble(m.role, m.content));
+}
+function disposeChatRenderer() {
+  const r = chatState.renderer;
+  chatState.renderer = null;
+  chatState.rendererMode = null;
+  if (chatState.raf) { cancelAnimationFrame(chatState.raf); chatState.raf = 0; }
+  if (r) { try { r.stop(); } catch (e) {} }
+  const old = $('#chat-face');
+  if (old) {
+    const fresh = old.cloneNode(false);
+    fresh.hidden = false;
+    old.replaceWith(fresh);
+  }
+}
+function destroyChatFace() {
+  chatState.faceGen += 1;
+  disposeChatRenderer();
+  chatState.faceModeWanted = null;
+  chatState.facePromise = null;
+}
+async function initChatFace() {
+  const charId = chatState.char;
+  if (!charId) return;
+  const gen = ++chatState.faceGen;
+  disposeChatRenderer();
+  let wanted = effectiveFaceEngine();
+  chatState.faceModeWanted = wanted;
+  updateChatFaceBadge(wanted, false);
+  if (wanted === 'off') return;
+  if (wanted === 'standard' && !faceStandardReady(health && health.face)) {
+    updateChatFaceBadge('standard-loading', false);
+    try { await ensureStandardWorker(); } catch (e) {}
+    if (gen !== chatState.faceGen || !chatState.open || chatState.char !== charId) return;
+    if (!faceStandardReady(health && health.face)) {
+      wanted = 'lite';
+      chatState.faceModeWanted = 'lite';
+      updateChatFaceBadge('lite-fallback', false);
+    }
+  }
+  const canvas = $('#chat-face');
+  if (!canvas) return;
+  const wantVisible = () => chatState.open && chatState.char === charId && chatState.faceGen === gen;
+  try {
+    let renderer = null;
+    if (wanted === 'lite') {
+      audio.ensure();
+      const mod = await loadLiteModule();
+      if (gen !== chatState.faceGen) return;
+      if (!mod || !mod.supportsLite()) throw new Error('当前浏览器不支持 WebGL2');
+      renderer = mod.createGameLite({
+        canvas,
+        getPerson: () => charId,
+        isVisible: wantVisible,
+        getAudio: () => (audioCtx && masterGain ? { context: audioCtx, output: masterGain } : null),
+        faceBase: 'assets/lite-faces/',
+        report: (msg) => { console.warn('[chat:lite]', msg); },
+      });
+    } else {
+      audio.ensure();
+      globalThis.__RF_FRAME_BASE__ = new URL('./', location.href).href;
+      const mod = await loadStandardModule();
+      if (gen !== chatState.faceGen) return;
+      if (!chatState.caption) {
+        chatState.caption = document.createElement('span');
+        chatState.caption.hidden = true;
+      }
+      renderer = mod.portrait(
+        canvas,
+        chatState.caption,
+        () => ({ person: charId, strength: 0.72, yaw: 0, pitch: 0, gaze: 'camera', vergence: 0 }),
+        (msg) => { console.warn('[chat:std]', msg); },
+        null,
+        () => wantVisible(),
+        () => { if (gen === chatState.faceGen) updateChatFaceBadge('standard', true); },
+      );
+    }
+    if (gen !== chatState.faceGen || !chatState.open || chatState.char !== charId) {
+      try { renderer && renderer.stop && renderer.stop(); } catch (e) {}
+      return;
+    }
+    chatState.renderer = renderer;
+    chatState.rendererMode = wanted;
+    updateChatFaceBadge(wanted, true);
+    const badge = $('#chat-face-mode');
+    if (badge && wanted === 'lite' && chatState.faceModeWanted === 'lite' && !faceServerEnabled()) badge.textContent = 'RealFaceXG · 轻量版';
+    try { renderer.preview && renderer.preview(); } catch (e) {}
+    console.info(`[chat] RealFaceXG 对话渲染器：${wanted}`);
+  } catch (e) {
+    if (gen !== chatState.faceGen) return;
+    console.warn('[chat] 数字人初始化失败，保留静态人像', e);
+    chatState.renderer = null;
+    updateChatFaceBadge('fallback', false);
+  }
+}
+function rebuildChatFaceForEngine() {
+  if (!chatState.open) return;
+  chatState.engineSeen = effectiveFaceEngine();
+  stopChatSpeech();
+  setChatStatus('RealFaceXG 对话');
+  chatState.facePromise = initChatFace();
+}
+function syncChatFaceEngine() {
+  if (!chatState.open) return;
+  const eff = effectiveFaceEngine();
+  if (chatState.engineSeen !== null && chatState.engineSeen !== eff) rebuildChatFaceForEngine();
+}
+function openLobbyChat() {
+  if (!selectedAvatar) { toast('请先选择一个人物', true); return; }
+  const c = chatChar(selectedAvatar);
+  if (!c) return;
+  audio.ensure();
+  chatState.open = true;
+  chatState.char = c.id;
+  chatState.engineSeen = effectiveFaceEngine();
+  chatState.pending = false;
+  chatState.reqSeq += 1;
+  chatState.pendingSpeak = false;
+  chatState.speaking = false;
+  const ov = $('#lobby-chat');
+  if (!ov) return;
+  const thumb = lobbyAsset(c.thumb);
+  const portrait = lobbyAsset(c.portrait || c.thumb);
+  const whoImg = $('#chat-who-img'); if (whoImg) { whoImg.src = thumb; whoImg.alt = ''; }
+  const nameEl = $('#chat-char-name'); if (nameEl) nameEl.textContent = c.name;
+  const metaEl = $('#chat-char-meta');
+  if (metaEl) metaEl.textContent = `${c.age}岁 · ${c.job} · ${c.tagline}`;
+  const photo = $('#chat-photo');
+  if (photo) { photo.src = portrait; photo.alt = c.name; photo.hidden = false; }
+  const bg = $('#chat-bg'); if (bg) bg.style.backgroundImage = `url("${portrait}")`;
+  const input = $('#chat-input');
+  if (input) { input.value = ''; input.placeholder = `和 ${c.name} 说点什么…`; input.disabled = false; }
+  const send = $('#chat-send'); if (send) send.disabled = false;
+  setChatStatus('RealFaceXG 对话');
+  setChatFaceDot('idle');
+  renderChatThread(c.id);
+  ov.hidden = false;
+  document.body.classList.add('chat-open');
+  chatState.facePromise = initChatFace();
+  setTimeout(() => { if (chatState.open && input) input.focus(); }, 80);
+}
+function closeLobbyChat() {
+  if (!chatState.open) return;
+  stopChatSpeech();
+  cancelChatMic();
+  chatState.reqSeq += 1;
+  chatState.pending = false;
+  chatState.open = false;
+  chatState.char = null;
+  chatState.engineSeen = null;
+  destroyChatFace();
+  const ov = $('#lobby-chat'); if (ov) ov.hidden = true;
+  document.body.classList.remove('chat-open');
+  const btn = $('#btn-char-chat'); if (btn) btn.focus();
+}
+function clearLobbyChat() {
+  if (!chatState.open || !chatState.char) return;
+  const charId = chatState.char;
+  chatState.reqSeq += 1;
+  chatState.pending = false;
+  const send = $('#chat-send'); if (send) send.disabled = false;
+  stopChatSpeech();
+  setChatStatus('RealFaceXG 对话');
+  lobbyChats.set(charId, []);
+  renderChatThread(charId);
+  const input = $('#chat-input'); if (input) input.focus();
+}
+async function sendLobbyChat() {
+  const input = $('#chat-input');
+  const message = String((input && input.value) || '').trim();
+  if (!message || chatState.pending) return;
+  const charId = chatState.char;
+  if (!charId || !chatState.open) return;
+  const text = [...message].slice(0, LOBBY_CHAT_MAX_INPUT).join('');
+  const thread = lobbyChats.get(charId) || [];
+  const history = thread.slice(-LOBBY_CHAT_MAX_HISTORY).map((m) => ({ role: m.role, content: m.content }));
+  const reqId = ++chatState.reqSeq;
+  chatState.pending = true;
+  stopChatSpeech();
+  if (input) input.value = '';
+  const sendBtn = $('#chat-send'); if (sendBtn) sendBtn.disabled = true;
+  appendChatBubble('user', text);
+  thread.push({ role: 'user', content: text });
+  lobbyChats.set(charId, thread);
+  const typing = appendChatBubble('assistant', '', { typing: true });
+  setChatStatus('正在思考…');
+  setChatFaceDot('waiting');
+  try {
+    const res = await api('POST', 'api/lobby/chat', { char: charId, message: text, history }, { timeout: 90000 });
+    if (chatState.reqSeq === reqId) { if (typing) typing.remove(); }
+    if (!res.ok) throw new Error((res.data && res.data.error) || `请求失败（${res.status}）`);
+    const reply = String((res.data && res.data.reply) || '').trim() || '（对方沉默了一会儿）';
+    if (lobbyChats.get(charId) === thread) thread.push({ role: 'assistant', content: reply });
+    if (chatState.open && chatState.char === charId && chatState.reqSeq === reqId) {
+      appendChatBubble('assistant', reply);
+      speakChatReply(charId, reply);
+    }
+  } catch (e) {
+    if (chatState.reqSeq === reqId) {
+      if (typing) typing.remove();
+      appendChatBubble('error', `回复失败：${(e && e.message) || e}`);
+      setChatFaceDot('idle');
+    }
+  } finally {
+    if (chatState.reqSeq === reqId) {
+      chatState.pending = false;
+      if (sendBtn && sendBtn.isConnected) sendBtn.disabled = false;
+      if (!chatState.speaking && !chatState.pendingSpeak && chatState.open && chatState.char === charId) {
+        setChatStatus('RealFaceXG 对话');
+        setChatFaceDot('idle');
+      }
+    }
+  }
+}
+function endChatSpeechUi() {
+  if (chatState.raf) { cancelAnimationFrame(chatState.raf); chatState.raf = 0; }
+  const r = chatState.renderer;
+  if (r) { try { r.stop(); r.preview && r.preview(); } catch (e) {} }
+  chatState.source = null;
+  chatState.pendingSpeak = false;
+  chatState.speaking = false;
+  chatState.audioCtrl = null;
+  chatState.finishSpeech = null;
+  setChatFaceDot('idle');
+  if (chatState.open) setChatStatus('RealFaceXG 对话');
+}
+function stopChatSpeech() {
+  chatState.playGen += 1;
+  if (chatState.audioCtrl) { try { chatState.audioCtrl.abort(); } catch (e) {} chatState.audioCtrl = null; }
+  if (chatState.finishSpeech) { try { chatState.finishSpeech(); } catch (e) {} chatState.finishSpeech = null; }
+  if (chatState.source) {
+    try { chatState.source.onended = null; chatState.source.stop(); } catch (e) {}
+    chatState.source = null;
+  }
+  if (chatState.raf) { cancelAnimationFrame(chatState.raf); chatState.raf = 0; }
+  const r = chatState.renderer;
+  if (r) { try { r.stop(); r.preview && r.preview(); } catch (e) {} }
+  chatState.pendingSpeak = false;
+  chatState.speaking = false;
+  if (chatState.open) setChatFaceDot('idle');
+}
+async function speakChatReply(charId, text) {
+  const playGen = ++chatState.playGen;
+  chatState.pendingSpeak = true;
+  chatState.speaking = false;
+  setChatFaceDot('waiting');
+  setChatStatus('正在生成语音…');
+  const ctrl = new AbortController();
+  chatState.audioCtrl = ctrl;
+  try {
+    const resp = await fetch('api/lobby/chat/audio', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ char: charId, text }), signal: ctrl.signal,
+    });
+    if (playGen !== chatState.playGen) return;
+    if (!resp.ok) {
+      let msg = '';
+      try { msg = (await resp.json()).error || ''; } catch (e) {}
+      throw new Error(msg || `语音合成失败（${resp.status}）`);
+    }
+    const ab = await resp.arrayBuffer();
+    if (playGen !== chatState.playGen) return;
+    const len = Math.floor(ab.byteLength / 2) * 2;
+    if (!len) throw new Error('没有收到语音数据');
+    const i16 = new Int16Array(ab, 0, len >> 1);
+    const f32 = new Float32Array(i16.length);
+    for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+    if (chatState.facePromise) { try { await chatState.facePromise; } catch (e) {} }
+    if (playGen !== chatState.playGen || !chatState.open || chatState.char !== charId) return;
+    const ctx = audio.ensure();
+    const buf = ctx.createBuffer(1, f32.length, 24000);
+    buf.copyToChannel(f32, 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(masterGain);
+    const t0 = ctx.currentTime + 0.06;
+    src.start(t0);
+    chatState.source = src;
+    chatState.pendingSpeak = false;
+    chatState.speaking = true;
+    setChatFaceDot('speaking');
+    setChatStatus('正在说话…');
+    const r = chatState.renderer;
+    if (r) {
+      const proxy = { get currentTime() { return ctx.currentTime; }, latency: 0 };
+      try { r.start(proxy); } catch (e) {}
+      const CHUNK = 72000; // 3s @24k，低于 chat-frames WebSocket 单帧上限
+      for (let off = 0; off < f32.length; off += CHUNK) {
+        const chunk = f32.subarray(off, Math.min(f32.length, off + CHUNK));
+        try { r.append(chunk, off / 24000, { idx: 0, text }, t0 + off / 24000); } catch (e) {}
+      }
+      const dur = f32.length / 24000;
+      const tick = () => {
+        if (playGen !== chatState.playGen) return;
+        const pos = Math.max(0, Math.min(dur, ctx.currentTime - t0));
+        try { r.tick(pos, 0); } catch (e) {}
+        chatState.raf = requestAnimationFrame(tick);
+      };
+      chatState.raf = requestAnimationFrame(tick);
+    }
+    await new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (done) return; done = true; resolve(); };
+      chatState.finishSpeech = finish;
+      src.onended = finish;
+      setTimeout(finish, Math.ceil(buf.duration * 1000) + 1500);
+    });
+    if (playGen !== chatState.playGen) return;
+    endChatSpeechUi();
+  } catch (e) {
+    if (playGen !== chatState.playGen) return;
+    chatState.pendingSpeak = false;
+    chatState.speaking = false;
+    const r = chatState.renderer;
+    if (r) { try { r.stop(); r.preview && r.preview(); } catch (e2) {} }
+    setChatFaceDot('idle');
+    setChatStatus('语音不可用，文字已回复');
+    console.warn('[chat] TTS 失败', e);
+  }
+}
+function cancelChatMic() {
+  const cur = chatState.rec;
+  if (cur) {
+    cur.cancelled = true;
+    try { cur.mr.stop(); } catch (e) {}
+    try { cur.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    chatState.rec = null;
+  }
+  chatState.micBusy = false;
+  const btn = $('#chat-mic');
+  if (btn) { btn.disabled = false; btn.classList.remove('recording'); btn.textContent = '🎤'; btn.setAttribute('aria-label', '语音输入'); }
+}
+async function toggleChatMic() {
+  const cur = chatState.rec;
+  if (cur) { try { cur.mr.stop(); } catch (e) {} return; }
+  if (chatState.micBusy) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    toast('当前浏览器不支持录音，请用 Chrome / Edge 或手动输入', true);
+    return;
+  }
+  const btn = $('#chat-mic');
+  const input = $('#chat-input');
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (e) {
+    toast('无法打开麦克风：' + (e && e.name ? e.name : e), true);
+    return;
+  }
+  let mime = '';
+  for (const m of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) {
+    if (window.MediaRecorder.isTypeSupported && window.MediaRecorder.isTypeSupported(m)) { mime = m; break; }
+  }
+  let mr;
+  try {
+    mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+  } catch (e) {
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (e2) {}
+    toast('录音初始化失败：' + e.message, true);
+    return;
+  }
+  const recObj = { mr, stream, chunks: [], t0: Date.now(), cancelled: false };
+  chatState.rec = recObj;
+  mr.ondataavailable = (e) => { if (e.data && e.data.size) recObj.chunks.push(e.data); };
+  mr.onstop = async () => {
+    if (chatState.rec === recObj) chatState.rec = null;
+    try { recObj.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    if (recObj.cancelled) return;
+    chatState.micBusy = true;
+    if (btn && btn.isConnected) { btn.disabled = true; btn.classList.remove('recording'); btn.textContent = '…'; }
+    try {
+      if ((Date.now() - recObj.t0) / 1000 < 0.4) throw new Error('录音太短');
+      const blob = new Blob(recObj.chunks, { type: mime || 'audio/webm' });
+      const pcm = await blobToPcm16k(blob);
+      if (!pcm || pcm.byteLength < 6400) throw new Error('录音太短');
+      const resp = await fetch('api/asr', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.error) throw new Error(data.error || '识别失败');
+      const text = String(data.text || '').trim();
+      if (!text) { toast('没有听清你的话，请再说一次', true); return; }
+      if (input && input.isConnected) {
+        input.value = appendSpeechText(input.value, text, LOBBY_CHAT_MAX_INPUT);
+        input.focus();
+      }
+      setChatStatus('已识别语音，可编辑后发送');
+    } catch (e) {
+      toast('语音识别失败：' + (e && e.message ? e.message : e), true);
+    } finally {
+      chatState.micBusy = false;
+      if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = '🎤'; btn.setAttribute('aria-label', '语音输入'); }
+    }
+  };
+  mr.start();
+  if (btn) { btn.textContent = '⏹'; btn.classList.add('recording'); btn.setAttribute('aria-label', '停止录音'); }
+  toast('正在录音…说完点击停止', false, 2000);
+}
+function bindLobbyChat() {
+  const chatBtn = $('#btn-char-chat');
+  if (chatBtn) chatBtn.addEventListener('click', openLobbyChat);
+  const closeBtn = $('#chat-close'); if (closeBtn) closeBtn.addEventListener('click', closeLobbyChat);
+  const clearBtn = $('#chat-clear'); if (clearBtn) clearBtn.addEventListener('click', clearLobbyChat);
+  const form = $('#chat-form');
+  if (form) form.addEventListener('submit', (e) => { e.preventDefault(); sendLobbyChat(); });
+  const mic = $('#chat-mic'); if (mic) mic.addEventListener('click', toggleChatMic);
+  const ov = $('#lobby-chat');
+  if (ov) ov.addEventListener('click', (e) => { if (e.target === ov) closeLobbyChat(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && chatState.open) { e.preventDefault(); closeLobbyChat(); }
+  });
+}
+
 // ------------------------------ 规则弹窗 ------------------------------
 function openRules() { $('#modal-rules').hidden = false; }
 function closeRules() { $('#modal-rules').hidden = true; }
@@ -2929,7 +3647,9 @@ function closeRules() { $('#modal-rules').hidden = true; }
 async function init() {
   // 绑定静态事件
   syncVolumeUI();
+  selectedFaceEngine = faceModeOverride() || storedFaceEngine() || null;
   bindLobbyGalleries();
+  bindLobbyChat();
   $('#btn-start').addEventListener('click', startGame);
   $('#btn-rules-lobby').addEventListener('click', openRules);
   $('#btn-rules').addEventListener('click', openRules);
