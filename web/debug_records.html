@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>狼人杀 · 对局文字调试台</title>
+<style>
+  :root{--bg:#f5f3ef;--panel:#fffdf9;--line:#e6e0d6;--ink:#26221d;--muted:#81786c;--accent:#a35a20;--accent-soft:#f6e7d8;--wolf:#8f2f2f;--good:#2f6f58;--blue:#2f5f8f;--shadow:0 10px 30px rgba(50,35,15,.08)}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{font:14px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+  button,input,select{font:inherit;color:inherit}
+  button{cursor:pointer}
+  header{flex:0 0 auto;display:flex;align-items:center;gap:14px;padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--line);box-shadow:0 2px 10px rgba(50,35,15,.03);z-index:2}
+  header h1{font-size:17px;margin:0;letter-spacing:.02em;white-space:nowrap}
+  header .sub{font-size:12px;color:var(--muted);white-space:nowrap}
+  .spacer{flex:1}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:6px 12px;font-size:13px;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;gap:5px}
+  .btn:hover{border-color:#cdbfae;background:#faf7f2}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{background:#8c4a17}
+  main{flex:1;min-height:0;display:grid;grid-template-columns:360px minmax(0,1fr)}
+  aside{min-height:0;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line)}
+  .filters{padding:12px 12px 10px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+  .search{border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:#fff;outline:none;width:100%}
+  .search:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(163,90,32,.12)}
+  .seg{display:flex;gap:4px;background:#f1ede6;border-radius:9px;padding:3px}
+  .seg button{flex:1;border:0;background:transparent;border-radius:7px;padding:4px 6px;font-size:12px;color:var(--muted)}
+  .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.08);font-weight:600}
+  .list-meta{padding:0 14px 8px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between}
+  .record-list{flex:1;min-height:0;overflow:auto;padding:6px 8px 18px}
+  .rec{display:block;width:100%;text-align:left;border:1px solid transparent;background:transparent;border-radius:12px;padding:10px 11px;margin-bottom:4px;transition:.12s}
+  .rec:hover{background:#f7f2eb}
+  .rec.active{background:#fff;border-color:#d9b28d;box-shadow:0 4px 14px rgba(120,70,20,.1)}
+  .rec-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px}
+  .rec-time{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .rec-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#9a8d7d}
+  .rec-title{font-size:13px;font-weight:600;line-height:1.45;margin:2px 0 3px}
+  .rec-preview{font-size:12px;color:#6f665b;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .badge{display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;line-height:1.55;background:#efeae1;color:#665d52;white-space:nowrap}
+  .badge.v1{background:#e8eef7;color:var(--blue)}
+  .badge.v2{background:#e9f3ee;color:var(--good)}
+  .badge.xr{background:#f4e8f2;color:#804276}
+  .badge.done{background:#e9f3ee;color:var(--good)}
+  .badge.open{background:#fbeecb;color:#8a5a0a}
+  .badge.wolf{background:#f7e6e2;color:var(--wolf)}
+  .badge.good{background:#e6f2ec;color:var(--good)}
+  section.viewer{min-width:0;min-height:0;display:flex;flex-direction:column;background:#fbf9f5}
+  .empty{flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:var(--muted);padding:30px;text-align:center}
+  .empty strong{font-size:16px;color:#5d5449}
+  .viewer-head{flex:0 0 auto;background:var(--panel);border-bottom:1px solid var(--line);padding:14px 20px 12px}
+  .viewer-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px}
+  .viewer-title h2{font-size:16px;margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700}
+  .meta-line{font-size:12.5px;color:#645c52;display:flex;flex-wrap:wrap;gap:4px 12px;line-height:1.6}
+  .viewer-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .viewer-actions .btn{padding:5px 10px;font-size:12px}
+  .transcript{flex:1;min-height:0;overflow:auto;padding:16px 22px 50px;scroll-behavior:smooth}
+  .round-head{display:flex;align-items:center;gap:10px;margin:18px 0 8px;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.04em}
+  .round-head:first-child{margin-top:2px}
+  .round-head::after{content:"";flex:1;height:1px;background:var(--line)}
+  .line{display:flex;gap:9px;padding:7px 10px;border-radius:10px;margin:3px 0;align-items:flex-start}
+  .line:hover{background:#f3eee5}
+  .line .tag{flex:0 0 auto;font-size:10.5px;padding:2px 7px;border-radius:6px;background:#efe9df;color:#6e6458;margin-top:3px;min-width:44px;text-align:center}
+  .line .tag.narrator{background:#ece9e4;color:#6e665b}
+  .line .tag.speech{background:#e8eef7;color:var(--blue)}
+  .line .tag.private{background:#efe5f5;color:#6d3f8a}
+  .line .tag.vote{background:#f8eed2;color:#815c11}
+  .line .tag.death{background:#f7e1dd;color:var(--wolf)}
+  .line .tag.game_over{background:#dfefe7;color:var(--good)}
+  .line .body{min-width:0;flex:1}
+  .line .who{font-weight:650;font-size:13px;margin-right:6px}
+  .line .evid{font-size:10.5px;color:#a79c8e;font-family:ui-monospace,Menlo,monospace;font-weight:400;margin-left:3px}
+  .line .txt{display:inline;word-break:break-word}
+  .line.narrator .txt{color:#574f45}
+  .line.private .txt{color:#5d4172}
+  .line.system .txt{color:#5d5449}
+  .line.speech.mine{background:#fdf5e9}
+  .line.speech.mine:hover{background:#f9ecda}
+  .vote-grid{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;color:#5d5449;margin-top:2px}
+  .vote-chip{background:#efe9df;border-radius:6px;padding:1px 6px}
+  .roles{display:flex;flex-wrap:wrap;gap:4px 7px;margin-top:5px;font-size:12px}
+  .role-chip{background:#f0ece4;border-radius:6px;padding:1px 7px;color:#5d5449}
+  .role-chip.dead{opacity:.55;text-decoration:line-through}
+  .audio-check{margin-top:16px;border-top:1px dashed var(--line);padding-top:12px;font-size:12px;color:var(--muted)}
+  .audio-check summary{cursor:pointer;font-weight:600;color:#675d51}
+  .audio-line{padding:2px 0;color:#6c6257;font-family:ui-monospace,Menlo,monospace;font-size:11px;word-break:break-word}
+  .audio-line.bad{color:var(--wolf);font-weight:600}
+  .loading{padding:30px;color:var(--muted);text-align:center}
+  .hidden{display:none!important}
+  @media(max-width:860px){
+    body{overflow:auto;height:auto}
+    main{display:flex;flex-direction:column;min-height:0}
+    aside{border-right:0;border-bottom:1px solid var(--line);max-height:42vh}
+    .record-list{max-height:30vh}
+    header{padding:10px 12px;gap:8px}
+    header .sub{display:none}
+    .viewer-head{padding:12px 14px}
+    .transcript{padding:12px 12px 40px;overflow:visible}
+    section.viewer{min-height:50vh}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>🐺 对局文字调试台</h1>
+  <span class="sub">只读 · 快速查看每一局的完整发言记录</span>
+  <span class="spacer"></span>
+  <button class="btn" id="btn-refresh" title="重新加载记录列表">↻ 刷新</button>
+</header>
+<main>
+  <aside>
+    <div class="filters">
+      <input id="search" class="search" type="search" placeholder="筛选：ID / 玩家 / 版式 / 首句台词…" autocomplete="off">
+      <div class="seg" id="status-seg">
+        <button data-status="all" class="on">全部</button>
+        <button data-status="finished">已完成</button>
+        <button data-status="open">未完成</button>
+      </div>
+    </div>
+    <div class="list-meta"><span id="list-count">加载中…</span><span>点击查看全文</span></div>
+    <div class="record-list" id="record-list"></div>
+  </aside>
+  <section class="viewer">
+    <div class="viewer-head hidden" id="viewer-head">
+      <div class="viewer-title" id="viewer-title"></div>
+      <div class="meta-line" id="viewer-meta"></div>
+      <div class="viewer-actions">
+        <button class="btn primary" id="btn-copy">复制全文</button>
+        <a class="btn" id="btn-download" target="_blank" rel="noopener">下载 JSON</a>
+        <a class="btn" id="btn-replay" target="_blank" rel="noopener">打开回放 ↗</a>
+      </div>
+    </div>
+    <div class="empty" id="empty-state">
+      <strong>选择左侧任意一局</strong>
+      <span>将展示完整时间线：旁白、发言、投票、死亡与结算</span>
+    </div>
+    <div class="transcript hidden" id="transcript"></div>
+  </section>
+</main>
+<script>
+(() => {
+  const API_BASE = new URL(location.pathname.replace(/\/debug\/records\/?$/, '/api/'), location.origin).href;
+  const APP_BASE = new URL(location.pathname.replace(/\/debug\/records\/?$/, '/'), location.origin).href;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmtTime = ts => {
+    if (!ts) return '—';
+    const d = new Date(ts * 1000), p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  };
+  const uiLabel = ui => ({v1:'经典版 V1', v2:'新版 V2', xr:'WebXR'}[ui] || (ui || 'V1'));
+  const boardOf = rec => rec.board_name || rec.board || '未知版型';
+  const humanOf = rec => rec.human && rec.human.name ? `${rec.human.name}（${rec.human.seat}号）` : (rec.human_name || '—');
+  const WIN_CLASS = w => (w && (w.side === 'wolf' || w === 'wolf')) ? 'wolf' : 'good';
+  const WIN_TEXT = w => (w && typeof w === 'object') ? (w.text || w.reason || '—') : (w || '—');
+
+  let records = [], statusFilter = 'all', currentSid = null, currentRec = null;
+  const cache = new Map();
+  let plainLines = [];
+
+  async function fetchRecords() {
+    $('list-count').textContent = '加载中…';
+    try {
+      const res = await fetch(API_BASE + 'debug/records', {credentials: 'same-origin', cache: 'no-store'});
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      records = Array.isArray(data.records) ? data.records : [];
+      renderList();
+      const wanted = new URLSearchParams(location.search).get('sid') || location.hash.replace(/^#/, '');
+      if (wanted && records.some(r => r.sid === wanted)) selectRecord(wanted);
+      else if (!currentSid && records.length) selectRecord(records[0].sid);
+    } catch (e) {
+      $('list-count').textContent = '加载失败';
+      $('record-list').innerHTML = `<div class="loading">记录加载失败：${esc(e.message)}<br>请确认登录状态后刷新。</div>`;
+    }
+  }
+
+  function visibleRecords() {
+    const q = $('search').value.trim().toLowerCase();
+    return records.filter(r => {
+      if (statusFilter === 'finished' && !r.finished) return false;
+      if (statusFilter === 'open' && r.finished) return false;
+      if (!q) return true;
+      const hay = [r.sid, boardOf(r), humanOf(r), WIN_TEXT(r.winner), r.preview, uiLabel(r.ui)].join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  function renderList() {
+    const list = visibleRecords();
+    $('list-count').textContent = `共 ${records.length} 条记录 · 当前 ${list.length} 条`;
+    if (!list.length) {
+      $('record-list').innerHTML = '<div class="loading">没有匹配的记录</div>';
+      return;
+    }
+    $('record-list').innerHTML = list.map(r => {
+      const w = WIN_TEXT(r.winner), open = !r.finished;
+      return `<button class="rec${r.sid === currentSid ? ' active' : ''}" data-sid="${esc(r.sid)}">
+        <div class="rec-top">
+          <span class="rec-time">${esc(fmtTime(r.created))}</span>
+          <span class="badge ${esc(r.ui || 'v1')}">${esc(uiLabel(r.ui))}</span>
+          <span class="badge ${open ? 'open' : 'done'}">${open ? '未完成' : '已完成'}</span>
+          ${r.finished ? `<span class="badge ${WIN_CLASS(r.winner)}">${esc(w)}</span>` : ''}
+          <span class="spacer"></span><span class="rec-id">${esc((r.sid || '').slice(0, 8))}</span>
+        </div>
+        <div class="rec-title">${esc(boardOf(r))} · ${esc(r.player_count || '—')}人 · 玩家 ${esc(humanOf(r))}</div>
+        <div class="rec-preview">${esc(r.preview || '（暂无发言文本）')}</div>
+      </button>`;
+    }).join('');
+  }
+
+  async function selectRecord(sid) {
+    currentSid = sid;
+    renderList();
+    history.replaceState(null, '', location.pathname + '?sid=' + encodeURIComponent(sid));
+    $('empty-state').classList.add('hidden');
+    $('viewer-head').classList.add('hidden');
+    $('transcript').classList.remove('hidden');
+    $('transcript').innerHTML = '<div class="loading">正在加载记录文字…</div>';
+    try {
+      let rec = cache.get(sid);
+      if (!rec) {
+        const res = await fetch(API_BASE + 'records/' + encodeURIComponent(sid), {credentials: 'same-origin', cache: 'no-store'});
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        rec = await res.json();
+        cache.set(sid, rec);
+      }
+      if (currentSid !== sid) return;
+      currentRec = rec;
+      renderRecord(rec);
+    } catch (e) {
+      $('transcript').innerHTML = `<div class="loading">加载失败：${esc(e.message)}</div>`;
+    }
+  }
+
+  function collectEvents(rec) {
+    const out = [], seen = new Set();
+    for (const frame of rec.frames || []) {
+      for (const ev of frame.events || []) {
+        if (ev && ev.id != null) {
+          if (seen.has(ev.id)) continue;
+          seen.add(ev.id);
+        }
+        out.push(ev);
+      }
+    }
+    return out;
+  }
+
+  function renderRecord(rec) {
+    $('viewer-head').classList.remove('hidden');
+    const ui = rec.ui || 'v1';
+    const w = rec.winner;
+    $('viewer-title').innerHTML = `<h2>${esc(rec.sid)}</h2>
+      <span class="badge ${esc(ui)}">${esc(uiLabel(ui))}</span>
+      ${rec.finished ? `<span class="badge done">已完成</span>` : '<span class="badge open">未完成</span>'}
+      ${w ? `<span class="badge ${WIN_CLASS(w)}">${esc(WIN_TEXT(w))}</span>` : ''}`;
+    const dur = rec.duration_ms ? `${Math.round(rec.duration_ms / 1000)} 秒` : '—';
+    $('viewer-meta').innerHTML = `
+      <span>${esc(fmtTime(rec.created))}</span>
+      <span>${esc(boardOf(rec))}</span>
+      <span>${esc(rec.player_count || '—')} 人局</span>
+      <span>你的角色位：${esc(humanOf(rec))}</span>
+      <span>${esc(rec.engine || '—')}${rec.thinking ? ' · ' + esc(rec.thinking) : ''}</span>
+      <span>${(rec.frames || []).length} 帧 · ${(rec.audio ? Object.keys(rec.audio).length : 0)} 条语音</span>
+      <span>时长 ${esc(dur)}</span>`;
+    $('btn-download').href = API_BASE + 'records/' + encodeURIComponent(rec.sid) + '/download';
+    const replayPath = ui === 'v2' ? 'v2/' : ui === 'xr' ? 'xr/' : '';
+    $('btn-replay').href = APP_BASE + replayPath + '?replay=' + encodeURIComponent(rec.sid);
+
+    const players = new Map();
+    for (const p of rec.players || []) players.set(p.seat, p);
+    const seatName = seat => {
+      const p = players.get(seat);
+      return p ? `${seat}号 ${p.name}` : `${seat}号`;
+    };
+    const events = collectEvents(rec);
+    const audio = rec.audio || {};
+    plainLines = [];
+    let html = '', lastRound = null;
+    for (const ev of events) {
+      const type = ev.type || 'event';
+      const round = ev.round != null ? ev.round : null;
+      if (round !== lastRound) {
+        if (round != null) html += `<div class="round-head">第 ${esc(round)} 轮</div>`;
+        lastRound = round;
+      }
+      const id = ev.id != null ? `<span class="evid">#${esc(ev.id)}</span>` : '';
+      let tag = type, cls = type, who = '', txt = '', extra = '';
+      if (type === 'narrator') {
+        tag = '旁白'; cls = 'narrator'; txt = ev.text || '';
+        plainLines.push(`[第${round ?? '?'}轮] 旁白：${txt}`);
+      } else if (type === 'speech') {
+        tag = ev.kind === 'wolf_chat' ? '狼聊' : '发言'; cls = 'speech' + (ev.mine ? ' mine' : '');
+        who = `<span class="who">${esc(seatName(ev.seat))}${ev.mine ? '（你）' : ''}</span>`;
+        txt = ev.text || '';
+        plainLines.push(`[第${round ?? '?'}轮] ${seatName(ev.seat)}：${txt}`);
+      } else if (type === 'private') {
+        tag = '私密'; cls = 'private'; who = '<span class="who">仅自己可见</span>'; txt = ev.text || '';
+        plainLines.push(`[第${round ?? '?'}轮] 【私密】${txt}`);
+      } else if (type === 'vote') {
+        tag = '投票'; cls = 'vote';
+        const votes = ev.votes || [];
+        const vhtml = votes.map(v => `<span class="vote-chip">${esc(seatName(v.from))} → ${v.to == null ? '弃票' : esc(seatName(v.to))}</span>`).join('');
+        const tally = ev.tally && Object.keys(ev.tally).length
+          ? `<div class="vote-grid">${Object.entries(ev.tally).map(([k, n]) => `<span class="vote-chip">${esc(seatName(Number(k)))}：${esc(n)} 票</span>`).join('')}</div>` : '';
+        extra = `<div class="vote-grid">${vhtml || '<span>无投票明细</span>'}</div>${tally}`;
+        txt = ev.pk ? '平票 PK' : '';
+        plainLines.push(`[第${round ?? '?'}轮] 投票：` + votes.map(v => `${v.from}→${v.to == null ? '弃票' : v.to}`).join('，') + (ev.tally ? '；计票 ' + JSON.stringify(ev.tally) : ''));
+      } else if (type === 'death') {
+        tag = '死亡'; cls = 'death'; txt = `${seatName(ev.seat)} 出局`;
+        plainLines.push(`[第${round ?? '?'}轮] 死亡：${seatName(ev.seat)}`);
+      } else if (type === 'hunter_shot') {
+        tag = '开枪'; cls = 'death';
+        txt = ev.target != null ? `${seatName(ev.seat)}（猎人）开枪带走 ${seatName(ev.target)}` : `${seatName(ev.seat)}（猎人）没有开枪`;
+        plainLines.push(`[第${round ?? '?'}轮] ${txt}`);
+      } else if (type === 'explode') {
+        tag = '自爆'; cls = 'death'; txt = `${seatName(ev.seat)} 自爆${ev.role_name ? '（' + ev.role_name + '）' : ''}`;
+        plainLines.push(`[第${round ?? '?'}轮] ${txt}`);
+      } else if (type === 'game_over') {
+        tag = '结算'; cls = 'game_over';
+        txt = `游戏结束：${ev.winner_text || ev.winner || ''}${ev.reason ? ' · ' + ev.reason : ''}`;
+        const roles = ev.roles || [];
+        extra = roles.length ? `<div class="roles">${roles.map(r => `<span class="role-chip ${r.alive ? '' : 'dead'}">${esc(r.seat)}号 ${esc(r.name || '')} · ${esc(r.role_name || r.role || '')}${r.alive ? '' : '（出局）'}</span>`).join('')}</div>` : '';
+        plainLines.push(`[结算] ${txt}\n` + roles.map(r => `${r.seat}号 ${r.name} ${r.role_name || r.role}${r.alive ? '' : '（出局）'}`).join('，'));
+      } else {
+        tag = type; cls = 'system';
+        txt = ev.text || JSON.stringify(ev);
+        plainLines.push(`[第${round ?? '?'}轮] [${type}] ${txt}`);
+      }
+      const plain = txt;
+      html += `<div class="line ${cls}">
+        <span class="tag ${cls}">${esc(tag)}</span>
+        <div class="body">${who}<span class="txt">${esc(plain)}${id}</span>${extra}</div>
+      </div>`;
+    }
+
+    const audioKeys = Object.keys(audio);
+    const evById = new Map(events.filter(e => e.id != null).map(e => [String(e.id), e]));
+    const mismatches = [], extras = [];
+    for (const [k, a] of Object.entries(audio)) {
+      const ev = evById.get(String(k));
+      const evText = ev && typeof ev.text === 'string' ? ev.text : null;
+      if (!ev) extras.push([k, a]); else if (evText != null && a.text !== evText) mismatches.push([k, evText, a.text]);
+    }
+    const audioHtml = audioKeys.length ? `<details class="audio-check">
+      <summary>回放语音文本索引（${audioKeys.length} 条 · 与事件文本不一致 ${mismatches.length} 条 · 无对应事件 ${extras.length} 条）</summary>
+      ${mismatches.map(([k, et, at]) => `<div class="audio-line bad">#${esc(k)} 不一致：事件文本「${esc(et)}」≠ 音频文本「${esc(at)}」</div>`).join('')}
+      ${extras.map(([k, a]) => `<div class="audio-line">#${esc(k)} 仅音频「${esc(a.text || '')}」</div>`).join('')}
+      <div style="margin-top:8px">${audioKeys.map(k => `<div class="audio-line">#${esc(k)} [${esc(audio[k].char || '')}] ${esc(audio[k].text || '')}</div>`).join('')}</div>
+    </details>` : '';
+    $('transcript').innerHTML = html + audioHtml;
+  }
+
+  async function copyPlain() {
+    const text = plainLines.join('\n');
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch {}
+      ta.remove();
+    }
+    const b = $('btn-copy'); const old = b.textContent;
+    b.textContent = '已复制 ✓'; setTimeout(() => b.textContent = old, 1200);
+  }
+
+  $('search').addEventListener('input', renderList);
+  $('status-seg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    statusFilter = b.dataset.status;
+    [...$('status-seg').children].forEach(x => x.classList.toggle('on', x === b));
+    renderList();
+  });
+  $('record-list').addEventListener('click', e => {
+    const b = e.target.closest('.rec'); if (b) selectRecord(b.dataset.sid);
+  });
+  $('btn-refresh').addEventListener('click', () => { cache.clear(); currentRec = null; fetchRecords(); });
+  $('btn-copy').addEventListener('click', copyPlain);
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    const list = visibleRecords(); if (!list.length) return;
+    const idx = list.findIndex(r => r.sid === currentSid);
+    const next = e.key === 'ArrowDown' ? Math.min(list.length - 1, idx + 1) : Math.max(0, idx - 1);
+    if (next !== idx) { e.preventDefault(); selectRecord(list[next].sid); }
+  });
+  fetchRecords();
+})();
+</script>
+</body>
+</html>

@@ -279,7 +279,8 @@ class GameStore:
             LOG.warning("赛后评选写回放记录失败 %s: %s", game.s.get("sid"), exc)
         self.save(game)
 
-    def list_records(self, limit: int = 30) -> list[dict]:
+    def list_records(self, limit: int = 30, include_unfinished: bool = False,
+                     debug: bool = False) -> list[dict]:
         items = []
         try:
             paths = sorted(self.records_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -292,9 +293,9 @@ class GameStore:
                 rec = json.loads(path.read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001
                 continue
-            if not rec.get("finished"):
+            if not include_unfinished and not rec.get("finished"):
                 continue
-            items.append({
+            item = {
                 "sid": rec.get("sid"),
                 "created": rec.get("created"),
                 "finished_at": rec.get("finished_at"),
@@ -310,8 +311,29 @@ class GameStore:
                 "vip_done": bool(rec.get("vip_done")),
                 "ui": rec.get("ui") or "v1",
                 "size": path.stat().st_size,
-            })
-            if len(items) >= max(1, limit):
+            }
+            if debug or include_unfinished:
+                texts = []
+                all_events = []
+                for frame in rec.get("frames") or []:
+                    for ev in frame.get("events") or []:
+                        all_events.append(ev)
+                        if ev.get("type") == "speech" and ev.get("text"):
+                            texts.append(ev.get("text"))
+                        elif ev.get("type") == "narrator" and ev.get("text") and not texts:
+                            texts.append(ev.get("text"))
+                item.update({
+                    "finished": bool(rec.get("finished")),
+                    "engine": rec.get("engine"),
+                    "thinking": rec.get("thinking"),
+                    "event_count": len(all_events) or item["event_count"],
+                    "audio_count": len(rec.get("audio") or {}),
+                    "text_count": sum(1 for ev in all_events
+                                      if isinstance(ev.get("text"), str) and ev.get("text")),
+                    "preview": (texts[0][:100] if texts else ""),
+                })
+            items.append(item)
+            if limit and len(items) >= max(1, limit):
                 break
         return items
 
@@ -585,6 +607,11 @@ def err(message: str, status: int = 400) -> web.Response:
 # ---------------------------------------------------------------------- 页面与静态资源
 async def page_index(request):
     return web.FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+async def page_debug_records(request):
+    """调试用：快速查看所有对局记录文字（含未完成局），只读。"""
+    return web.FileResponse(WEB_DIR / "debug_records.html", headers={"Cache-Control": "no-cache"})
 
 
 async def page_static(request):
@@ -1341,6 +1368,13 @@ async def api_records_list(request):
     return ok({"records": records})
 
 
+async def api_debug_records(request):
+    """调试页数据：列出所有记录（含未完成），带首句预览与文字/音频计数。"""
+    store: GameStore = request.app["store"]
+    records = await asyncio.to_thread(store.list_records, 0, True, True)
+    return ok({"records": records})
+
+
 async def api_record_get(request):
     """取整局回放记录（含 initial_state、带事件与状态快照的 frames、音频文本索引）。"""
     sid = request.match_info["sid"]
@@ -1601,6 +1635,8 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app.on_cleanup.append(on_cleanup)
 
     app.router.add_get("/", page_index)
+    app.router.add_get("/debug/records", page_debug_records)
+    app.router.add_get("/debug/records/", page_debug_records)
     app.router.add_get("/favicon.ico", page_favicon)
     app.router.add_get("/static/{tail:.*}", page_static)
     app.router.add_get("/assets/{tail:.*}", page_assets)
@@ -1635,6 +1671,7 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app.router.add_post("/api/game/{sid}/vip-vote", api_vip_vote)
     app.router.add_post("/api/game/{sid}/audio", api_audio)
     app.router.add_get("/api/records", api_records_list)
+    app.router.add_get("/api/debug/records", api_debug_records)
     app.router.add_get("/api/records/{sid}", api_record_get)
     app.router.add_get("/api/records/{sid}/download", api_record_download)
     app.router.add_post("/api/records/{sid}/audio", api_record_audio)
