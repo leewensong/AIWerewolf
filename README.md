@@ -13,6 +13,7 @@ AI 玩家各有独立人设、说话风格与 TTS 音色，发言时由 **RealFa
 - **轻量数字人（默认，浏览器内直接渲染）**：接入 RealFaceXG 轻量版（`studio-v2/ui/game-lite.js`，WebGL2 渲染 + 烘焙姿态帧，340 KB / gzip≈156 KB），由浏览器自己画口型、眨眼和表情，**不再为每个用户启动 RealFaceXG / LivePortrait 面部 worker**，服务端只送 24 kHz PCM 音频；12 位角色素材在 `assets/lite-faces/<id>.json`（打开谁才加载谁，约 160–220 KB/人）。手势：点眼睛闭眼/睁开、点脸微笑、双击回正（无拖拽转头）。**旧版页面（v1，`/`）与 V2（`/v2/`）都已接入并默认 lite**：v1 动态加载 `/rf/game-lite.js`（不再静态 import `frames.js`，lite 下连 `frames.js` 都不请求），画框提示「点眼睛闭眼 · 点脸微笑 · 双击回正」，服务条显示「轻量数字人 · 浏览器渲染」，同样支持点眼/点脸/双击回正。**V2 大厅新增「数字人引擎」选择**：可切「标准版 · RealFaceXG 服务端实时口型」（支持拖拽转头，选择记忆在 `localStorage`，入座/重载生效；同一画布不能热切 WebGL2/2D，回大厅即可换），即使后端以 `--face-mode lite` 启动也会按需拉起服务端共享的 face worker（`POST /api/face/standard`，约 2–5 秒就绪，不改服务端默认 lite、不影响其他用户；高并发仍走默认 lite，标准版是每服务一个共享 worker，供体验/对照用）。`?face=standard`（单页初始 override，v1/v2 均可）、V2 大厅选标准版或 `WEREWOLF_FACE_MODE=standard`（整服）可回退原帧流；存档与 `--no-face` 互不影响（`--no-face` 时 V2 两张引擎卡禁用）
 - TTS 稳定性：文本清洗（去 emoji / 列表符号 / 箭头）、后台单飞预取队列（同一句只合成一次）、TTS 服务端非流式生成 + 时长/token 上限校验 + 重试/拆分、启动顺序预热开局旁白
 - **人类发言上限 600 字（AI 保持 200 字）**：人类玩家单次发言（白天发言、上警 / 警长 PK 发言、平票 PK、遗言）上限提升到 **600 字**（原 200 字），V1/V2 的发言输入框、发言草稿箱、语音识别合并与字数计数均按后端 `need.max` / `/api/meta.human_speech_max` 动态显示（`0 / 600`），V1 与 V2 均已在线上生效；AI 玩家发言仍按 200 字清洗上限（提示词目标 60–150 字）不变。进行中的旧存档在读档时自动把待发言 `need.max` 迁移为 600，无需重开
+- **V2 极简选角大厅（第34轮，线上已生效）**：首页默认只展示当前选择结果——人物摘要卡（头像/姓名/年龄职业）与版型摘要卡（版型名/一句简介），点击摘要卡像 Tab 一样展开对应选择面板（12 位角色 4 列网格 / 10 个版型 2 列紧凑卡），选定后自动收起回摘要；AI 引擎、思考强度、数字人引擎与服务状态收进默认折叠的「高级设置」（摘要行实时显示当前配置，如「DeepSeek 1214 · 思考 高 · 轻量数字人」）。同时修复旧版 `.lobby-dock` 绝对定位悬浮底栏在部分浏览器（如 Chromium 158）看不见「入座开局」按钮、无法开局的问题：取消悬浮底栏，面板与 CTA 改为普通文档流 flex（`.lp-scroll` 面板内滚动、CTA 固定在面板底部），`#app/.screen` 增加 `100vh/100dvh` 与 inset fallback，桌面、小笔记本、矮屏、手机竖/横屏默认与展开态下开局按钮始终在视口内可见可点；V1 旧大厅未改动。
 - **整局记录保存 + 接近实况回放（V2）**：每局自动保存完整记录到 `data/records/<sid>.json`（开局 `initial_state` + 每次 API 响应的 `events` 与公开 `state` 快照/`need` 帧，原子落盘；结束时补胜方/全员身份/轮数/时长/VIP 终态，另可 `GET /api/records/{sid}/download` 导出），实时 TTS 合成的 PCM 同步缓存到 `data/records/audio/<sid>/<事件id>.pcm` 作为原声。V2 大厅点「📼 回放」打开历史列表（时间、版式/人数、胜方、轮数、时长、事件/段数、VIP 是否揭晓），点「回放」即以原界面原流程重看整局：复用实时牌桌/数字人特写/口型/字幕/原声播放链路，跳过 AI 思考等待，按帧顺序播事件并用快照屏障更新 HUD/座位/阶段/投票/出局，**不会提前剧透死亡或投票结果**；带底部回放控制条：播放/暂停、上一段/下一段、拖动进度、从头重播、退出回放；播放中暂停同时冻结音频时钟与帧推进（继续后原声从暂停处接着播）。回放为只读（不能发言/投票/自爆，不显示操作 dock），播完显示只读结算与真实的 VIP/背锅侠结果（未揭晓时只显示进度说明）；支持 `?replay=<sid>` 直接打开（先停在初始牌桌，点播放开始）。回放语音优先读原声缓存，缺失的事件按记录中的角色/旁白音色按需补合成并回写缓存；TTS 关闭时回退按文本时长朗读。历史列表/回放仅 V2 提供，旧版 v1 与 WebXR 页面暂不提供回放入口
 - **流程顺序（预取不剧透）**：`/advance` 切片仍与语音播放并行预取，但前端把每个切片的 `state` 快照作为事件队列屏障，排在对应旁白/发言/投票/死亡事件之后，播完才应用到 HUD、座位存活态与身份卡（v1/v2、轮询与死亡事件均按序）；被放逐、夜里被刀、天亮死讯和阶段推进都等对应事件播到才显示，不会在听其他玩家发言时提前「死亡」
 - **AI 角色上下文隔离 + 首夜刀口去偏置**：`ai_ctx` 每次全新构造，只含公开信息 + 本人角色私有字段（狼队友/狼聊仅狼人、查验仅预言家、女巫/守卫仅本人）；审计线上首夜刀口命中预言家≈随机基线（16/90=17.8% vs 1/6=16.7%），并去掉「首夜总刀 1 号」的提示词与启发式座位号偏置（同分目标随机）
@@ -99,7 +100,7 @@ python server.py --unix-socket ../WebXRJubensha/_run/werewolf.sock --prewarm
 
 ## 玩法与界面
 
-1. **选角大厅**：展示 12 位角色（人像、年龄、职业、一句话标签），右上角实时显示三项本机服务状态；点选角色后底部出现确认栏。
+1. **选角大厅（V2 极简版）**：左侧全屏展示当前人物主视觉（姓名/年龄/职业/一句话标签），右侧「入座准备」面板默认只显示两张摘要卡：**人物**（头像/姓名/年龄职业）与 **版型**（版型名/简介）；点击任一卡片像 Tab 一样展开 12 位角色网格或 10 个版型卡，选定后自动收起回摘要。AI 引擎、思考强度、数字人引擎与服务状态默认收在「高级设置」折叠行中（摘要显示当前配置），底部普通流内固定「以 XX 入座 · N 人局」开局按钮（不再悬浮，兼容各版本 Chromium）。V1 旧大厅仍为原布局。
 2. **牌桌**：9 个座位环绕圆桌（你的座位带「你」标记，自己的身份牌固定在左上角）。
    - 中央舞台：当前发言者人像 + 实时口型（RealFaceXG 预览/帧流）、座位号、标签、字幕气泡；旁白时顶部出现法官条。
    - 底部 Dock：按当前 `need` 变成对应操作面板——发言输入框、投票/狼刀/查验候选按钮、女巫用药选项、猎人开枪选择。
@@ -215,6 +216,7 @@ AIWerewolf/
 NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_v1_lite_stub.mjs   # V1 旧版页面 /
 NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_v2_lite_stub.mjs   # V2 页面 /v2/
 NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_v2_face_switch.mjs # V2 大厅切换轻量版/标准版（含按需 worker）
+NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_lobby_ui_stub.mjs # V2 极简大厅 UI（默认收起/Tab 展开/摘要同步/多视口开局按钮可见）
 
 # 1) 规则 / 隔离 / 流程 / API / 记录回放集成（全量 16 个模块 221 例，秒级；含 test_sheriff、test_records）
 cd tests && /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python -W ignore -m unittest test_rules test_isolation test_game_flow test_boards_review test_api test_rules_edge test_vip test_busy test_slice test_audio_queue test_llm_fallback test_explode test_asr_fix test_wolf_nominate test_sheriff test_records

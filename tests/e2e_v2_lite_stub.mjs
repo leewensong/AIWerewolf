@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
+import { clickLobbyCharacter } from './e2e_lobby_helpers.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -201,7 +202,7 @@ for (const name of PROFILES) {
       (await page.locator('.face-card[data-face-engine="standard"].selected').count()) === 0 &&
       /浏览器渲染/.test(await page.locator('#face-engine-hint').innerText()) &&
       (await page.evaluate(() => { try { return localStorage.getItem('werewolf.v2.faceEngine') || ''; } catch (e) { return ''; } })) === '';
-    if (await page.locator('.char-btn[data-id="linzhixia"]').count()) { await page.click('.char-btn[data-id="linzhixia"]'); await sleep(150); }
+    if (await page.locator('.char-btn[data-id="linzhixia"]').count()) { await clickLobbyCharacter(page, 'linzhixia'); await sleep(150); }
     await page.click('#btn-start');
 
     // ---------- 2) 推进到第一段“正在出帧”的发言 ----------

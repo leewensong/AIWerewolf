@@ -30,36 +30,79 @@
       </div>
     </header>
 
-    <div class="lobby-cast">
-      <div class="cast-rail" id="char-rail" role="group" aria-label="选择你的形象"></div>
-    </div>
-
-    <div class="lobby-about">
-      <h1 id="lobby-name">选择你的形象</h1>
-      <p id="lobby-detail">12 位角色 · 你选 1 位，AI 从其余角色中抽取</p>
-    </div>
-
-    <div class="lobby-panel" id="lobby-panel">
-      <div class="lp-block">
-        <div class="lp-label">选择版型 <span class="lp-hint" id="board-hint"></span></div>
-        <div class="pill-row" id="board-row"></div>
+    <div class="lobby-main">
+      <div class="lobby-about">
+        <div class="lobby-kicker">AI WEREWOLF · 实时语音推理</div>
+        <h1 id="lobby-name">选择你的形象</h1>
+        <p id="lobby-detail">12 位角色 · 你选 1 位，AI 从其余角色中抽取</p>
       </div>
-      <div class="lp-block">
-        <div class="lp-label">AI 引擎 <span class="lp-hint" id="llm-hint"></span></div>
-        <div class="pill-row" id="llm-row"></div>
-        <div class="pill-row think-row" id="think-row" hidden></div>
-      </div>
-      <div class="lp-block">
-        <div class="lp-label">数字人引擎 <span class="lp-hint" id="face-engine-hint"></span></div>
-        <div class="face-row" id="face-engine-row"></div>
-      </div>
-      <div class="lobby-chips" id="lobby-chips"></div>
-      <p class="lobby-blurb" id="lobby-blurb"></p>
-    </div>
 
-    <div class="lobby-dock">
-      <div class="lobby-services" id="lobby-services"></div>
-      <button class="cta" id="btn-start" type="button" disabled>入座开局</button>
+      <div class="lobby-panel" id="lobby-panel">
+        <div class="lp-head">
+          <span>入座准备</span>
+          <span class="lp-head-sub">选好人物与版型，即可开局</span>
+        </div>
+
+        <div class="lp-scroll">
+          <div class="lp-tabs" role="tablist" aria-label="对局设置">
+            <button class="lp-tab" type="button" data-lp-tab="character" aria-expanded="false" aria-controls="lp-pane-character">
+              <span class="lp-tab-ava"><img id="lp-char-thumb" alt=""></span>
+              <span class="lp-tab-text">
+                <span class="lp-k">人物</span>
+                <b id="lp-char-name">—</b>
+                <span class="lp-v" id="lp-char-meta"></span>
+              </span>
+              <span class="lp-chev" aria-hidden="true"></span>
+            </button>
+            <button class="lp-tab" type="button" data-lp-tab="board" aria-expanded="false" aria-controls="lp-pane-board">
+              <span class="lp-tab-ico">🎭</span>
+              <span class="lp-tab-text">
+                <span class="lp-k">版型</span>
+                <b id="lp-board-name">—</b>
+                <span class="lp-v" id="lp-board-meta"></span>
+              </span>
+              <span class="lp-chev" aria-hidden="true"></span>
+            </button>
+          </div>
+
+          <div class="lp-pane" id="lp-pane-character" data-lp-pane="character" role="tabpanel" hidden>
+            <div class="char-grid" id="char-rail" role="group" aria-label="选择你的形象"></div>
+          </div>
+
+          <div class="lp-pane" id="lp-pane-board" data-lp-pane="board" role="tabpanel" hidden>
+            <div class="lp-pane-head"><span>选择版型</span><span class="lp-hint" id="board-hint"></span></div>
+            <div class="board-row" id="board-row"></div>
+            <div class="lobby-chips" id="lobby-chips"></div>
+            <p class="lobby-blurb" id="lobby-blurb"></p>
+          </div>
+
+          <details class="lp-advanced" id="lp-advanced">
+            <summary>
+              <span class="lp-adv-title">高级设置</span>
+              <span class="lp-adv-sum" id="lp-adv-summary"></span>
+              <span class="lp-chev" aria-hidden="true"></span>
+            </summary>
+            <div class="lp-adv-body">
+              <div class="lp-block">
+                <div class="lp-label">AI 引擎 <span class="lp-hint" id="llm-hint"></span></div>
+                <div class="pill-row" id="llm-row"></div>
+                <div class="pill-row think-row" id="think-row" hidden></div>
+              </div>
+              <div class="lp-block">
+                <div class="lp-label">数字人引擎 <span class="lp-hint" id="face-engine-hint"></span></div>
+                <div class="face-row" id="face-engine-row"></div>
+              </div>
+              <div class="lp-block lp-status-block">
+                <div class="lp-label">服务状态</div>
+                <div class="lobby-services" id="lobby-services"></div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <button class="cta lp-cta" id="btn-start" type="button" disabled>入座开局</button>
+        <div class="lp-foot-note">1 名玩家 · 其余席位由 AI 玩家补位</div>
+      </div>
     </div>
   </section>
 

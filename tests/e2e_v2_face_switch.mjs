@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
+import { openLobbyAdvanced, clickLobbyCharacter } from './e2e_lobby_helpers.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -244,6 +245,7 @@ try {
   summary.steps.push({ step: 'lobby-lite', ok: summary.checks.lobbyLiteOk, ui: lobbyLite.engineUI });
 
   // ---------- 2) 选标准版：按需拉起 worker，等待就绪 ----------
+  await openLobbyAdvanced(page);
   await page.click('.face-card[data-face-engine="standard"]');
   await sleep(180);
   const afterClick = await page.evaluate(readState);
@@ -276,7 +278,7 @@ try {
   summary.steps.push({ step: 'standard-worker-ready', ok: summary.checks.lobbyStandardUiOk, loadMs: summary.checks.standardLoadMs, ui: lobbyStd.engineUI });
 
   // ---------- 3) 标准版入座：frames.js + preview/chat-frames，拖拽可转头 ----------
-  if (await page.locator('.char-btn[data-id="linzhixia"]').count()) { await page.click('.char-btn[data-id="linzhixia"]'); await sleep(150); }
+  if (await page.locator('.char-btn[data-id="linzhixia"]').count()) { await clickLobbyCharacter(page, 'linzhixia'); await sleep(150); }
   await page.click('#btn-start');
   await page.waitForFunction(() => /#g=/.test(location.hash), null, { timeout: 15000 }).catch(() => {});
   const sidStd = (await page.evaluate(() => location.hash)).replace(/^#g=/, '');
@@ -345,6 +347,7 @@ try {
 
   const reqMark = summary.requests.length;
   const wsMark = summary.ws.length;
+  await openLobbyAdvanced(page);
   await page.click('.face-card[data-face-engine="lite"]');
   await sleep(250);
   const litePicked = await page.evaluate(readState);
@@ -353,7 +356,7 @@ try {
     /轻量数字人/.test(litePicked.engineUI.services) && /浏览器渲染/.test(litePicked.engineUI.services);
   await shot(page, '7-lobby-lite-again');
 
-  if (await page.locator('.char-btn[data-id="linzhixia"]').count()) { await page.click('.char-btn[data-id="linzhixia"]'); await sleep(150); }
+  if (await page.locator('.char-btn[data-id="linzhixia"]').count()) { await clickLobbyCharacter(page, 'linzhixia'); await sleep(150); }
   await page.click('#btn-start');
   await page.waitForFunction(() => /#g=/.test(location.hash), null, { timeout: 15000 }).catch(() => {});
   const sidLite = (await page.evaluate(() => location.hash)).replace(/^#g=/, '');

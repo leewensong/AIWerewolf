@@ -1,0 +1,159 @@
+{
+  "base": "http://127.0.0.1:8197",
+  "checks": {
+    "initialCollapsed": true,
+    "characterTab": true,
+    "characterSelectSync": true,
+    "boardTab": true,
+    "boardSelectSync": true,
+    "advancedPanel": true
+  },
+  "viewports": [
+    {
+      "name": "laptop",
+      "w": 1280,
+      "h": 640,
+      "collapsed": {
+        "top": 421,
+        "bottom": 465,
+        "width": 334,
+        "height": 44,
+        "vw": 1280,
+        "vh": 640,
+        "panelBottom": 496,
+        "inViewport": true
+      },
+      "expanded": {
+        "top": 562,
+        "bottom": 606,
+        "width": 334,
+        "height": 44,
+        "vw": 1280,
+        "vh": 640,
+        "panelBottom": 637,
+        "inViewport": true
+      }
+    },
+    {
+      "name": "short",
+      "w": 1024,
+      "h": 520,
+      "collapsed": {
+        "top": 361,
+        "bottom": 405,
+        "width": 334,
+        "height": 44,
+        "vw": 1024,
+        "vh": 520,
+        "panelBottom": 436,
+        "inViewport": true
+      },
+      "expanded": {
+        "top": 442,
+        "bottom": 486,
+        "width": 334,
+        "height": 44,
+        "vw": 1024,
+        "vh": 520,
+        "panelBottom": 517,
+        "inViewport": true
+      }
+    },
+    {
+      "name": "mobile",
+      "w": 390,
+      "h": 844,
+      "collapsed": {
+        "top": 750,
+        "bottom": 798,
+        "width": 344,
+        "height": 48,
+        "vw": 390,
+        "vh": 844,
+        "panelBottom": 834,
+        "inViewport": true
+      },
+      "expanded": {
+        "top": 750,
+        "bottom": 798,
+        "width": 344,
+        "height": 48,
+        "vw": 390,
+        "vh": 844,
+        "panelBottom": 834,
+        "inViewport": true
+      }
+    },
+    {
+      "name": "mobile_small",
+      "w": 360,
+      "h": 640,
+      "collapsed": {
+        "top": 546,
+        "bottom": 594,
+        "width": 314,
+        "height": 48,
+        "vw": 360,
+        "vh": 640,
+        "panelBottom": 630,
+        "inViewport": true
+      },
+      "expanded": {
+        "top": 546,
+        "bottom": 594,
+        "width": 314,
+        "height": 48,
+        "vw": 360,
+        "vh": 640,
+        "panelBottom": 630,
+        "inViewport": true
+      }
+    },
+    {
+      "name": "mobile_landscape",
+      "w": 740,
+      "h": 360,
+      "collapsed": {
+        "top": 281,
+        "bottom": 325,
+        "width": 255,
+        "height": 44,
+        "vw": 740,
+        "vh": 360,
+        "panelBottom": 356,
+        "inViewport": true
+      },
+      "expanded": {
+        "top": 282,
+        "bottom": 326,
+        "width": 255,
+        "height": 44,
+        "vw": 740,
+        "vh": 360,
+        "panelBottom": 357,
+        "inViewport": true
+      }
+    }
+  ],
+  "desktopCharCta": {
+    "top": 684,
+    "bottom": 734,
+    "width": 342,
+    "height": 50,
+    "vw": 1360,
+    "vh": 860,
+    "panelBottom": 773,
+    "inViewport": true
+  },
+  "desktopAdvCta": {
+    "top": 674,
+    "bottom": 724,
+    "width": 342,
+    "height": 50,
+    "vw": 1360,
+    "vh": 860,
+    "panelBottom": 763,
+    "inViewport": true
+  },
+  "errors": []
+}

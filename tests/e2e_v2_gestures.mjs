@@ -11,6 +11,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
+import { openLobbyAdvanced } from './e2e_lobby_helpers.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const args = process.argv.slice(2);
@@ -48,6 +49,7 @@ async function loginAndOpen(page) {
   await page.waitForSelector('#btn-start:not([disabled])', { timeout: 25000 });
   await sleep(900);
   if (ENGINE && await page.locator(`.llm-card[data-llm="${ENGINE}"]`).count()) {
+    await openLobbyAdvanced(page);
     await page.click(`.llm-card[data-llm="${ENGINE}"]`);
     await sleep(120);
   }

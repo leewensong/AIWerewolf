@@ -8,6 +8,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
+import { openLobbyAdvanced } from './e2e_lobby_helpers.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const args = process.argv.slice(2);
@@ -72,6 +73,7 @@ report.lobby = await page.evaluate(() => ({
 await page.screenshot({ path: path.join(OUT, 'v2-shared-01-lobby.png') });
 report.shots.push('v2-shared-01-lobby.png');
 if (ENGINE && await page.locator(`.llm-card[data-llm="${ENGINE}"]`).count()) {
+  await openLobbyAdvanced(page);
   await page.click(`.llm-card[data-llm="${ENGINE}"]`);
   await sleep(120);
 }

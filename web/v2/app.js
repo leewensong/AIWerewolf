@@ -805,8 +805,8 @@ function renderLobby() {
     btn.dataset.id = c.id;
     btn.title = `${c.name} · ${c.age}岁 · ${c.job}`;
     btn.setAttribute('aria-label', c.name);
-    btn.innerHTML = `<img src="${asset(`assets/thumbs/${c.id}.jpg`)}" alt="${escapeHtml(c.name)}" loading="lazy">`;
-    btn.addEventListener('click', () => selectAvatar(c.id));
+    btn.innerHTML = `<img src="${asset(`assets/thumbs/${c.id}.jpg`)}" alt="${escapeHtml(c.name)}" loading="lazy"><span class="char-nm">${escapeHtml(c.name)}</span>`;
+    btn.addEventListener('click', () => { selectAvatar(c.id); setLobbyTab(null); });
     rail.appendChild(btn);
   });
   // 版型选择
@@ -825,7 +825,7 @@ function renderLobby() {
       <span class="board-name">${escapeHtml(b.name)}</span>
       <span class="board-sub">${escapeHtml(b.subtitle || '')}</span>
       <span class="board-roles">${roles}</span>`;
-    btn.addEventListener('click', () => { selectedBoard = b.id; renderBoardUI(); });
+    btn.addEventListener('click', () => { selectedBoard = b.id; renderBoardUI(); setLobbyTab(null); });
     row.appendChild(btn);
   });
   renderBoardUI();
@@ -834,6 +834,20 @@ function renderLobby() {
   // 默认选中第一位角色（少点一下）
   const first = meta.characters[0];
   if (first) selectAvatar(first.id);
+  setLobbyTab(null);
+}
+
+// 大厅「人物 / 版型」摘要 Tab：默认只显示当前选择结果，点击展开对应选择面板，再点一次收起
+function setLobbyTab(name) {
+  const cur = $$('.lp-tab').find((el) => el.getAttribute('aria-expanded') === 'true');
+  const next = (name && (!cur || cur.dataset.lpTab !== name)) ? name : null;
+  $$('.lp-tab').forEach((el) => {
+    const on = el.dataset.lpTab === next;
+    el.classList.toggle('active', on);
+    el.setAttribute('aria-expanded', on ? 'true' : 'false');
+  });
+  $$('.lp-pane').forEach((el) => { el.hidden = el.dataset.lpPane !== next; });
+  return next;
 }
 
 function renderLlmRow() {
@@ -868,6 +882,26 @@ function renderLlmUI() {
     else { const llms = meta.llms || []; lh.textContent = llms.length ? `共 ${llms.length} 个可选` : ''; }
   }
   renderThinkRow();
+  updateAdvancedSummary();
+}
+
+function updateAdvancedSummary() {
+  const el = $('#lp-adv-summary');
+  if (!el) return;
+  const llms = (meta && meta.llms) || [];
+  const cur = llms.find((x) => x.id === selectedLlm);
+  const parts = [];
+  if (cur) parts.push(String(cur.name || cur.id).replace(/\s*·?\s*默认\s*$/, ''));
+  else if (selectedLlm) parts.push(selectedLlm);
+  const opts = (meta && meta.thinking_options) || [];
+  const th = opts.find((x) => x.id === selectedThinking);
+  if (cur && cur.thinking && th) parts.push(`思考 ${th.name}`);
+  if (typeof effectiveFaceEngine === 'function') {
+    const eng = effectiveFaceEngine();
+    parts.push(eng === 'standard' ? 'RealFaceXG 标准版' : (eng === 'lite' ? '轻量数字人' : '数字人关闭'));
+  }
+  el.textContent = parts.join(' · ');
+  el.title = el.textContent;
 }
 
 function renderThinkRow() {
@@ -885,6 +919,7 @@ function renderThinkRow() {
   $$('.think-pill', row).forEach((b) => b.addEventListener('click', () => {
     selectedThinking = b.dataset.think;
     renderThinkRow();
+    updateAdvancedSummary();
   }));
 }
 
@@ -900,6 +935,10 @@ function renderBoardUI() {
   $$('.board-card').forEach((el) => el.classList.toggle('selected', el.dataset.board === b.id));
   const hint = $('#board-hint');
   if (hint) hint.textContent = `${b.players} 人局`;
+  const lpBoardName = $('#lp-board-name');
+  if (lpBoardName) lpBoardName.textContent = b.name || '';
+  const lpBoardMeta = $('#lp-board-meta');
+  if (lpBoardMeta) lpBoardMeta.textContent = b.subtitle || `${b.players} 人局`;
   const blurb = $('#lobby-blurb');
   if (blurb) blurb.textContent = `选一个属于你的形象入座。其余 ${b.players - 1} 个席位由系统从剩余角色中均衡抽取 AI 玩家——他们会用自己的性格、声线和实时口型，与你试探、辩论、投票。`;
   const chips = $('#lobby-chips');
@@ -935,6 +974,12 @@ function selectAvatar(id) {
     if (nm) nm.textContent = c.name;
     const dt = $('#lobby-detail');
     if (dt) dt.textContent = `${c.age}岁 · ${c.job} · ${c.tagline}`;
+    const lpName = $('#lp-char-name');
+    if (lpName) lpName.textContent = c.name;
+    const lpMeta = $('#lp-char-meta');
+    if (lpMeta) lpMeta.textContent = `${c.age}岁 · ${c.job}`;
+    const lpThumb = $('#lp-char-thumb');
+    if (lpThumb) { lpThumb.src = asset(`assets/thumbs/${c.id}.jpg`); lpThumb.alt = c.name; }
   }
   updateStartBtn();
   syncPresence();
@@ -995,6 +1040,7 @@ function renderFaceEngineUI() {
   } else {
     hint.textContent = '';
   }
+  updateAdvancedSummary();
 }
 
 function selectFaceEngine(mode) {
@@ -3850,6 +3896,7 @@ function closeRules() { $('#modal-rules').hidden = true; }
 // ------------------------------ 事件绑定 / 初始化 ------------------------------
 function bindEvents() {
   $('#btn-start').addEventListener('click', startGame);
+  $$('.lp-tab').forEach((btn) => btn.addEventListener('click', () => setLobbyTab(btn.dataset.lpTab)));
   $('#btn-rules-lobby').addEventListener('click', openRules);
   const recBtn = $('#btn-records-lobby');
   if (recBtn) recBtn.addEventListener('click', openRecordsModal);

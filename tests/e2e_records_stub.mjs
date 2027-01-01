@@ -10,6 +10,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
+import { clickLobbyCharacter } from './e2e_lobby_helpers.mjs';
 
 const args = process.argv.slice(2);
 function arg(name, def) {
@@ -108,8 +109,8 @@ page.on('console', (m) => { if (m.type() === 'error') report.errors.push(m.text(
 
 // ---------- 2) 大厅 → 历史回放弹窗 → 点击回放 ----------
 await page.goto(`${BASE}/v2/`, { waitUntil: 'domcontentloaded' });
-await page.waitForSelector('.char-btn[data-id="linzhixia"]', { timeout: 20000 });
-await page.click('.char-btn[data-id="linzhixia"]');
+await page.waitForSelector('.lp-tab[data-lp-tab="character"]', { timeout: 20000 });
+await clickLobbyCharacter(page, 'linzhixia');
 await page.waitForSelector('#btn-start:not([disabled])', { timeout: 8000 });
 // 回归：规则弹窗已移出 #screen-game，大厅直接打开时也必须可见
 await page.click('#btn-rules-lobby');

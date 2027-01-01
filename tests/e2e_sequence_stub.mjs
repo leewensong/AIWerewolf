@@ -10,6 +10,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
+import { clickLobbyCharacter } from './e2e_lobby_helpers.mjs';
 
 const args = process.argv.slice(2);
 function arg(name, def) {
@@ -33,7 +34,7 @@ page.on('console', (m) => { if (m.type() === 'error') report.errors.push(m.text(
 await page.goto(`${BASE}${WEB}`, { waitUntil: 'domcontentloaded' });
 await page.waitForSelector('#btn-start:not([disabled])', { timeout: 20000 }).catch(() => {});
 if (await page.locator('.char-btn[data-id="linzhixia"]').count()) {
-  await page.click('.char-btn[data-id="linzhixia"]');
+  await clickLobbyCharacter(page, 'linzhixia');
   await sleep(150);
 } else if (await page.locator('.char-card[data-id="linzhixia"]').count()) {
   await page.click('.char-card[data-id="linzhixia"]');
