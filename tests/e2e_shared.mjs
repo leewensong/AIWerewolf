@@ -132,9 +132,11 @@ report.wolf.llmCards = await popup.locator('.llm-card').evaluateAll((els) => els
 })));
 report.wolf.engineDefault = (report.wolf.llmCards.find((c) => c.selected) || {}).id || '';
 if (ENGINE) {
+  if (await popup.locator('#tab-adv').count()) { await popup.click('#tab-adv'); await sleep(200); }
   await popup.locator(`.llm-card[data-llm="${ENGINE}"]`).click();
   await sleep(150);
   report.wolf.engineSelectedAfterClick = (await popup.locator('.llm-card.selected').getAttribute('data-llm').catch(() => ''));
+  if (await popup.locator('#tab-char').count()) { await popup.click('#tab-char'); await sleep(200); }
 }
 await popup.screenshot({ path: `${OUT}/01-wolf-lobby.png` });
 if (report.wolf.url !== PREFIX) throw new Error('狼人杀页面地址不符：' + report.wolf.url);
@@ -143,12 +145,14 @@ if (report.wolf.boards.length !== 5) throw new Error('期望 5 个版型卡片�
 
 // 3) 选版型 → 选角 → 入座开局
 if (BOARD) {
+  if (await popup.locator('#tab-board').count()) { await popup.click('#tab-board'); await sleep(200); }
   await popup.locator(`.board-card[data-board="${BOARD}"]`).click();
   await sleep(200);
 }
 report.wolf.boardPicked = BOARD;
 report.wolf.lobbyEyebrow = await popup.locator('#lobby-eyebrow').innerText().catch(() => '');
 report.wolf.lobbyChips = await popup.locator('#lobby-chips .chip').count().catch(() => 0);
+if (await popup.locator('#tab-char').count()) { await popup.click('#tab-char'); await sleep(200); }
 await popup.locator('.char-card[data-id="linzhixia"]').click();
 await sleep(300);
 report.wolf.startBtnText = await popup.locator('#btn-start').innerText().catch(() => '');

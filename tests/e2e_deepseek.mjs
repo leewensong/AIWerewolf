@@ -100,14 +100,23 @@ report.wolf.checks = {
   descMaxOk: /思考强度 Max/.test(ds.sub || ''),
   modelOk: (ds.model || '') === EXPECT_MODEL,
 };
-await popup.click('#lg-adv summary').catch(() => {});
-await sleep(200);
+if (await popup.locator('#tab-adv').count()) await popup.click('#tab-adv');
+else await popup.click('#lg-adv summary').catch(() => {});
+await sleep(260);
 await popup.screenshot({ path: `${OUT}/01-ds-lobby.png` });
-await popup.click('#lg-adv summary').catch(() => {});
-await sleep(150);
+if (await popup.locator('#tab-char').count()) await popup.click('#tab-char');
+else await popup.click('#lg-adv summary').catch(() => {});
+await sleep(200);
 
 // 选版型（默认 9 人局）→ 选角 → 开局
-if (BOARD) { await popup.locator(`.board-card[data-board="${BOARD}"]`).click(); await sleep(150); }
+if (BOARD) {
+  if (await popup.locator('#tab-board').count()) await popup.click('#tab-board');
+  await sleep(180);
+  await popup.locator(`.board-card[data-board="${BOARD}"]`).click();
+  await sleep(180);
+  if (await popup.locator('#tab-char').count()) await popup.click('#tab-char');
+  await sleep(200);
+}
 await popup.locator('.char-card[data-id="linzhixia"]').click();
 await sleep(200);
 const tStart = Date.now();

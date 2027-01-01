@@ -565,7 +565,11 @@ function skipCurrent() {
 }
 
 // ------------------------------ 大厅 ------------------------------
-// ---- 画廊选角大厅辅助（经典 v1 / WebXR 共用） ----
+// ---- 左侧导航 + 主预览大厅（经典 v1 / WebXR 共用） ----
+let lobbyTab = 'char';
+const LOBBY_TAB_TITLES = { char: '选择人物', board: '选择版型', adv: '高级设置' };
+const lobbyAsset = (p) => p || '';
+
 function centerGalleryCard(viewport, target, smooth = true) {
   if (!viewport) return;
   const card = typeof target === 'string' ? viewport.querySelector(target) : target;
@@ -577,6 +581,31 @@ function centerGalleryCard(viewport, target, smooth = true) {
   if (Math.abs(viewport.scrollLeft - left) > 1) {
     try { viewport.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' }); }
     catch (e) { viewport.scrollLeft = left; }
+  }
+}
+
+function setLobbyTab(name, opts = {}) {
+  const tab = ['char', 'board', 'adv'].includes(name) ? name : 'char';
+  lobbyTab = tab;
+  $$('.lobby-nav-btn').forEach((btn) => {
+    const on = btn.dataset.lobbyTab === tab;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  $$('.lobby-pane').forEach((pane) => {
+    const on = pane.dataset.pane === tab;
+    pane.classList.toggle('active', on);
+    pane.hidden = !on;
+  });
+  const crumb = $('#lobby-crumb-title');
+  if (crumb) crumb.textContent = LOBBY_TAB_TITLES[tab] || '';
+  const stage = $('.lobby-stage');
+  if (stage) stage.dataset.tab = tab;
+  if (opts.reveal !== false) {
+    requestAnimationFrame(() => {
+      if (tab === 'char') centerGalleryCard($('#char-viewport'), '.char-card.selected', opts.smooth !== false);
+      else if (tab === 'board') centerGalleryCard($('#board-viewport'), '.board-card.selected', opts.smooth !== false);
+    });
   }
 }
 
@@ -598,12 +627,18 @@ function stepLobbyGallery(kind, delta) {
 function selectBoard(id, opts = {}) {
   selectedBoard = id;
   renderBoardUI();
-  if (!opts.fromScroll) centerGalleryCard($('#board-viewport'), '.board-card.selected', true);
+  if (opts.fromScroll !== true) centerGalleryCard($('#board-viewport'), '.board-card.selected', true);
+}
+
+function shortBoardLabel(b) {
+  return String((b && b.name) || '').replace(/^\d+\s*人局\s*·\s*/, '').replace(/\s*·\s*警长$/, '');
+}
+
+function boardHasSheriff(b) {
+  return !!(b && (b.sheriff || /警长/.test(b.name || '')));
 }
 
 function updateLobbyAdvSummary() {
-  const el = $('#lg-adv-sum');
-  if (!el) return;
   const parts = [];
   const llms = (meta && meta.llms) || [];
   const cur = llms.find((x) => x.id === selectedLlm);
@@ -614,38 +649,19 @@ function updateLobbyAdvSummary() {
   if (cur && cur.thinking && th) parts.push(`思考 ${th.name}`);
   const f = health && health.face;
   if (f) parts.push(f.mode === 'lite' ? '轻量数字人' : (f.ready ? '标准数字人' : '数字人未就绪'));
-  el.textContent = parts.join(' · ');
-  el.title = el.textContent;
+  const text = parts.join(' · ');
+  const el = $('#lg-adv-sum');
+  if (el) { el.textContent = text; el.title = text; }
+  const nav = $('#nav-adv-val');
+  if (nav) nav.textContent = text || 'AI 引擎 · 思考强度 · 服务状态';
 }
 
-function setupGalleryScroll(viewport, track, itemSelector, onPick) {
-  if (!viewport || !track) return;
-  let scrollTimer = null;
+function setupGalleryScroll(viewport) {
+  if (!viewport) return;
   let down = false, moved = false, startX = 0, startLeft = 0, suppressClick = false;
-  const pickCentered = () => {
-    const items = $$(itemSelector, track);
-    if (!items.length) return;
-    const vr = viewport.getBoundingClientRect();
-    const mid = vr.left + vr.width / 2;
-    let best = null, bestDist = Infinity;
-    items.forEach((el) => {
-      const r = el.getBoundingClientRect();
-      const d = Math.abs((r.left + r.right) / 2 - mid);
-      if (d < bestDist) { bestDist = d; best = el; }
-    });
-    if (best) { onPick(best); centerGalleryCard(viewport, best, true); }
-  };
-  viewport.addEventListener('scroll', () => {
-    if (down || suppressClick) return;
-    clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(pickCentered, 110);
-  }, { passive: true });
-  viewport.addEventListener('scrollend', () => { if (!down && !suppressClick) pickCentered(); });
   viewport.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch' || e.button !== 0) return;
     down = true; moved = false; startX = e.clientX; startLeft = viewport.scrollLeft;
-    viewport.classList.add('dragging');
-    try { viewport.setPointerCapture(e.pointerId); } catch (err) {}
   });
   viewport.addEventListener('pointermove', (e) => {
     if (!down) return;
@@ -653,6 +669,10 @@ function setupGalleryScroll(viewport, track, itemSelector, onPick) {
     if (Math.abs(dx) > 5) moved = true;
     if (moved) {
       e.preventDefault();
+      if (!viewport.classList.contains('dragging')) {
+        viewport.classList.add('dragging');
+        try { viewport.setPointerCapture(e.pointerId); } catch (err) {}
+      }
       viewport.scrollLeft = startLeft - dx;
     }
   });
@@ -662,7 +682,7 @@ function setupGalleryScroll(viewport, track, itemSelector, onPick) {
     viewport.classList.remove('dragging');
     if (moved) {
       suppressClick = true;
-      setTimeout(() => { suppressClick = false; pickCentered(); }, 260);
+      setTimeout(() => { suppressClick = false; }, 260);
     }
   };
   viewport.addEventListener('pointerup', finishDrag);
@@ -682,14 +702,9 @@ function setupGalleryScroll(viewport, track, itemSelector, onPick) {
 }
 
 function bindLobbyGalleries() {
-  const charVp = $('#char-viewport'), charTrack = $('#char-grid');
-  const boardVp = $('#board-viewport'), boardTrack = $('#board-row');
-  setupGalleryScroll(charVp, charTrack, '.char-card', (card) => {
-    if (card && card.dataset.id && card.dataset.id !== selectedAvatar) selectAvatar(card.dataset.id, { snap: false });
-  });
-  setupGalleryScroll(boardVp, boardTrack, '.board-card', (card) => {
-    if (card && card.dataset.board && card.dataset.board !== selectedBoard) selectBoard(card.dataset.board, { fromScroll: true });
-  });
+  $$('.lobby-nav-btn').forEach((btn) => btn.addEventListener('click', () => setLobbyTab(btn.dataset.lobbyTab)));
+  setupGalleryScroll($('#char-viewport'));
+  setupGalleryScroll($('#board-viewport'));
   const bindStep = (id, kind, delta) => {
     const btn = $(id);
     if (btn) btn.addEventListener('click', () => stepLobbyGallery(kind, delta));
@@ -704,8 +719,8 @@ function bindLobbyGalleries() {
     resizeTimer = setTimeout(() => {
       const lobby = $('#screen-lobby');
       if (lobby && !lobby.classList.contains('active')) return;
-      centerGalleryCard(charVp, '.char-card.selected', false);
-      centerGalleryCard(boardVp, '.board-card.selected', false);
+      if (lobbyTab === 'char') centerGalleryCard($('#char-viewport'), '.char-card.selected', false);
+      else if (lobbyTab === 'board') centerGalleryCard($('#board-viewport'), '.board-card.selected', false);
     }, 160);
   });
 }
@@ -723,21 +738,14 @@ function renderLobby() {
     btn.setAttribute('aria-selected', 'false');
     btn.setAttribute('aria-label', `${c.name}，${c.age}岁，${c.job}`);
     btn.innerHTML = `
-      <div class="char-thumb">
-        <img src="${c.thumb}" alt="${escapeHtml(c.name)}" loading="lazy">
+      <span class="char-thumb">
+        <img src="${lobbyAsset(c.thumb)}" alt="" loading="lazy">
         <span class="char-check">✓</span>
-      </div>
-      <div class="char-info">
-        <div class="char-name-row">
-          <span class="char-name">${escapeHtml(c.name)}</span>
-          <span class="char-meta">${c.age}岁 · ${escapeHtml(c.job)}</span>
-        </div>
-        <div class="char-tagline">${escapeHtml(c.tagline)}</div>
-      </div>`;
+      </span>
+      <span class="char-icon-name">${escapeHtml(c.name)}</span>`;
     btn.addEventListener('click', () => selectAvatar(c.id));
     grid.appendChild(btn);
   });
-  // 版型画廊
   const boards = (meta.boards && meta.boards.length) ? meta.boards : [meta.board];
   selectedBoard = meta.default_board || (boards[0] && boards[0].id) || null;
   const row = $('#board-row');
@@ -750,11 +758,10 @@ function renderLobby() {
     btn.setAttribute('role', 'option');
     btn.setAttribute('aria-selected', 'false');
     btn.setAttribute('aria-label', b.name);
-    const roles = (b.seats || []).map((x) => `${escapeHtml(x.name)}×${x.count}`).join(' · ');
+    const sheriff = boardHasSheriff(b);
     btn.innerHTML = `
-      <div class="board-name">${escapeHtml(b.name)}</div>
-      <div class="board-sub">${escapeHtml(b.subtitle || '')}</div>
-      <div class="board-roles">${roles}</div>`;
+      <span class="board-top"><span class="board-badge">${b.players} 人</span>${sheriff ? '<span class="board-sheriff">★ 警长</span>' : ''}</span>
+      <span class="board-name">${escapeHtml(shortBoardLabel(b))}</span>`;
     btn.addEventListener('click', () => selectBoard(b.id));
     row.appendChild(btn);
   });
@@ -763,10 +770,8 @@ function renderLobby() {
   const first = meta.characters[0];
   if (first) selectAvatar(first.id, { snap: false });
   else updateStartBtn();
-  requestAnimationFrame(() => {
-    centerGalleryCard($('#char-viewport'), '.char-card.selected', false);
-    centerGalleryCard($('#board-viewport'), '.board-card.selected', false);
-  });
+  setLobbyTab(lobbyTab, { smooth: false });
+  requestAnimationFrame(() => centerGalleryCard($('#char-viewport'), '.char-card.selected', false));
 }
 
 function renderLlmRow() {
@@ -825,6 +830,100 @@ function currentBoard() {
   return boards.find((b) => b.id === selectedBoard) || meta.board || boards[0];
 }
 
+function roleTone(name) {
+  const s = String(name || '');
+  if (/狼/.test(s)) return 'wolf';
+  if (/狼人|狼王/.test(s)) return 'wolf';
+  if (/平民|村民/.test(s)) return 'civ';
+  return 'god';
+}
+
+function boardIllustration(b) {
+  const seats = b.seats || [];
+  const hasWolfKing = seats.some((x) => /狼王/.test(x.name));
+  const hasGuard = seats.some((x) => /守卫/.test(x.name));
+  const hasIdiot = seats.some((x) => /白痴/.test(x.name));
+  const sheriff = boardHasSheriff(b);
+  const accent = hasWolfKing ? '#f08f7c' : hasGuard ? '#8ec5ff' : hasIdiot ? '#b7a6ff' : sheriff ? '#f0c36e' : '#e8b96a';
+  const sky1 = hasWolfKing ? '#200d16' : sheriff ? '#171328' : '#091226';
+  const sky2 = hasWolfKing ? '#412030' : sheriff ? '#2a2044' : '#1b3159';
+  const roleMeta = {
+    '狼人': ['狼', '#f08f7c'], '狼王': ['狼王', '#ff9a83'], '预言家': ['预', '#f3d8a8'],
+    '女巫': ['巫', '#c4b1ff'], '猎人': ['猎', '#f0b084'], '守卫': ['守', '#8ec5ff'],
+    '白痴': ['白', '#d5c8ff'], '平民': ['民', '#b9c4d8'],
+  };
+  const gap = seats.length >= 7 ? 59 : seats.length >= 6 ? 64 : 72;
+  const startX = 280 - Math.max(0, seats.length - 1) * gap / 2;
+  const tokens = seats.map((s, i) => {
+    const m = roleMeta[s.name] || [String(s.name || '?').slice(0, 1), '#b9c4d8'];
+    const size = m[0].length > 1 ? 10.5 : 15;
+    const x = (startX + i * gap).toFixed(1);
+    return `<g transform="translate(${x} 376)">
+      <circle r="19" fill="rgba(9,12,22,.88)" stroke="${m[1]}" stroke-width="1.5"/>
+      <text y="${m[0].length > 1 ? 4 : 5}" text-anchor="middle" font-size="${size}" font-weight="700" fill="${m[1]}" font-family="'Songti SC','STSong','Noto Serif SC',serif">${escapeHtml(m[0])}</text>
+      <text y="31" text-anchor="middle" font-size="9.5" fill="#aeb9ce">×${s.count}</text>
+    </g>`;
+  }).join('');
+  const stars = [[36,52,1.2,.5],[78,96,1.6,.7],[120,38,1,.4],[168,74,1.3,.6],[212,32,1.1,.45],[252,88,1.5,.6],[296,54,1.2,.5],[336,26,1,.4],[496,58,1.3,.5],[524,128,1,.4],[484,178,1.2,.35],[58,152,1.2,.4],[142,132,1,.35],[282,142,1.1,.4],[354,112,1,.3]]
+    .map(([x, y, r, o]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#dfe9ff" opacity="${o}"/>`).join('');
+  const pillW = sheriff ? 128 : 88;
+  const pillText = `${b.players} 人局${sheriff ? ' · 警长' : ''}`;
+  return `<svg viewBox="0 0 560 420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeHtml(b.name)} 版型插图">
+    <defs>
+      <linearGradient id="bdSky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${sky1}"/><stop offset=".55" stop-color="${sky2}"/><stop offset="1" stop-color="#070b14"/>
+      </linearGradient>
+      <radialGradient id="bdMoonGlow"><stop offset="0" stop-color="${accent}" stop-opacity=".42"/><stop offset=".45" stop-color="${accent}" stop-opacity=".13"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></radialGradient>
+      <radialGradient id="bdMoon" cx=".36" cy=".34" r=".72"><stop offset="0" stop-color="#fff9e6"/><stop offset=".62" stop-color="#f3d8a8"/><stop offset="1" stop-color="#d8a655"/></radialGradient>
+      <linearGradient id="bdFar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#182746"/><stop offset="1" stop-color="#0a1222"/></linearGradient>
+      <linearGradient id="bdHill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1526"/><stop offset="1" stop-color="#05070e"/></linearGradient>
+      <linearGradient id="bdFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#05070e" stop-opacity="0"/><stop offset="1" stop-color="#05070e" stop-opacity=".92"/></linearGradient>
+    </defs>
+    <rect width="560" height="420" fill="url(#bdSky)"/>
+    ${stars}
+    <circle cx="426" cy="104" r="136" fill="url(#bdMoonGlow)"/>
+    <circle cx="426" cy="104" r="58" fill="url(#bdMoon)"/>
+    <circle cx="405" cy="86" r="13" fill="#c18e45" opacity=".16"/>
+    <circle cx="446" cy="122" r="18" fill="#c18e45" opacity=".13"/>
+    <circle cx="438" cy="76" r="8" fill="#c18e45" opacity=".14"/>
+    <circle cx="404" cy="126" r="6" fill="#c18e45" opacity=".12"/>
+    <path d="M0 268 L66 212 L126 254 L198 196 L270 250 L340 208 L414 256 L486 214 L560 258 L560 420 L0 420 Z" fill="url(#bdFar)" opacity=".92"/>
+    <path d="M0 298 L96 262 L182 290 L268 252 L360 292 L448 258 L560 296 L560 420 L0 420 Z" fill="#0b1527" opacity=".96"/>
+    <g fill="#080d19">
+      <rect x="96" y="292" width="58" height="42"/><path d="M86 294 L125 260 L164 294 Z"/><rect x="146" y="270" width="9" height="20"/>
+      <rect x="168" y="306" width="52" height="35"/><path d="M160 308 L194 279 L228 308 Z"/>
+      <rect x="236" y="282" width="30" height="62"/><path d="M232 284 L251 238 L270 284 Z"/>
+      <rect x="278" y="300" width="64" height="40"/><path d="M270 302 L310 268 L350 302 Z"/><rect x="325" y="268" width="8" height="22"/>
+    </g>
+    <g fill="#f3c56e" opacity=".82">
+      <rect x="110" y="304" width="9" height="12" rx="1"/><rect x="132" y="304" width="9" height="12" rx="1"/>
+      <rect x="182" y="317" width="8" height="10" rx="1"/><rect x="202" y="317" width="8" height="10" rx="1"/>
+      <rect x="248" y="296" width="7" height="13" rx="1"/>
+      <rect x="294" y="312" width="9" height="11" rx="1"/><rect x="318" y="312" width="9" height="11" rx="1"/>
+    </g>
+    <g fill="#070d18">
+      <path d="M24 334 L38 284 L52 334 Z"/><path d="M18 310 L38 256 L58 310 Z"/>
+      <path d="M56 336 L72 278 L88 336 Z"/><path d="M50 308 L72 246 L94 308 Z"/>
+      <path d="M362 330 L374 292 L386 330 Z"/><path d="M400 326 L410 296 L420 326 Z"/>
+    </g>
+    <rect y="300" width="560" height="58" fill="#a9c1e8" opacity=".045"/>
+    <path d="M0 338 Q120 306 244 334 Q366 360 560 318 L560 420 L0 420 Z" fill="url(#bdHill)"/>
+    <g fill="#050810">
+      <path d="M450 316 Q470 308 492 318 Q528 312 542 280 Q548 300 528 324 Q514 336 484 332 Z"/>
+      <path d="M430 292 Q446 262 474 260 Q498 266 502 292 Q503 308 492 324 L498 346 L485 346 L478 322 Q458 326 440 312 L436 346 L423 346 L428 314 Q424 302 430 292 Z"/>
+      <path d="M433 297 Q426 266 408 246 L386 232 L396 225 L370 204 L390 210 L398 184 L414 210 Q434 216 446 238 Q453 252 449 274 Z"/>
+      <path d="M418 210 L423 180 L438 208 Z"/>
+      <path d="M388 232 L366 231 L386 243 Z"/>
+    </g>
+    <path d="M0 322 Q140 360 280 350 Q430 338 560 346 L560 420 L0 420 Z" fill="url(#bdFade)"/>
+    <g transform="translate(28 26)">
+      <rect width="${pillW}" height="30" rx="15" fill="rgba(9,12,22,.7)" stroke="${accent}" stroke-opacity=".55"/>
+      <text x="${pillW / 2}" y="20" text-anchor="middle" font-size="12.5" font-weight="700" fill="${accent}" font-family="'PingFang SC','Microsoft YaHei',sans-serif">${pillText}</text>
+    </g>
+    ${tokens}
+  </svg>`;
+}
+
 function renderBoardUI() {
   const b = currentBoard();
   if (!b) return;
@@ -841,8 +940,24 @@ function renderBoardUI() {
   if (bCount) bCount.textContent = `左右滑动 · ${boards.length} 个版型`;
   const eyebrow = $('#lobby-eyebrow');
   if (eyebrow) eyebrow.textContent = b.eyebrow || b.name || '';
+  const title = $('#board-title');
+  if (title) title.textContent = b.name || '';
+  const subtitle = $('#board-subtitle');
+  if (subtitle) subtitle.textContent = b.subtitle || '';
+  const roster = $('#board-roster');
+  if (roster) {
+    roster.innerHTML = (b.seats || []).map((x) => `<span class="roster-pill ${roleTone(x.name)}">${escapeHtml(x.name)}<em>×${x.count}</em></span>`).join('');
+  }
+  const art = $('#board-art');
+  if (art) {
+    art.innerHTML = boardIllustration(b);
+    art.setAttribute('aria-label', `${b.name} 版型插图`);
+  }
   const blurb = $('#lobby-blurb');
-  if (blurb) blurb.textContent = `其余 ${b.players - 1} 个席位由 AI 玩家自动补位，选好人物即可入座。`;
+  if (blurb) {
+    const mechanics = (b.chips || []).join('；');
+    blurb.textContent = `${b.subtitle || b.eyebrow || b.name}。${mechanics ? `核心机制：${mechanics}。` : ''}本局共 ${b.players} 名玩家，你与其余 ${b.players - 1} 位 AI 玩家同桌，拿到隐藏身份后即可开始推理。`;
+  }
   const chips = $('#lobby-chips');
   if (chips) chips.innerHTML = (b.chips || []).map((c) => `<span class="chip">${escapeHtml(c)}</span>`).join('');
   const sub = $('#lobby-sub');
@@ -853,6 +968,10 @@ function renderBoardUI() {
   if (rulesText) rulesText.textContent = b.rules_text || meta.rules_md || '';
   const cCount = $('#lobby-count');
   if (cCount) cCount.textContent = `左右滑动选人 · ${meta.characters.length} 位`;
+  const navBoard = $('#nav-board-val');
+  if (navBoard) navBoard.textContent = `${b.players} 人 · ${shortBoardLabel(b)}${boardHasSheriff(b) ? ' · 警长' : ''}`;
+  const spMeta = $('#side-picked-meta');
+  if (spMeta) spMeta.textContent = `${b.players} 人局 · ${shortBoardLabel(b)}${boardHasSheriff(b) ? ' · 警长' : ''}`;
   updateStartBtn();
 }
 
@@ -880,7 +999,7 @@ function selectAvatar(id, opts = {}) {
   if (c) {
     if (preview) {
       preview.innerHTML = `<div class="picked-preview">
-        <img src="${c.thumb}" alt="">
+        <img src="${lobbyAsset(c.thumb)}" alt="">
         <div><div class="pp-name">${escapeHtml(c.name)}</div>
         <div class="pp-sub">${c.age}岁 · ${escapeHtml(c.job)} · ${escapeHtml(c.tagline)}</div></div></div>`;
     }
@@ -888,6 +1007,17 @@ function selectAvatar(id, opts = {}) {
     if (nameEl) nameEl.textContent = c.name;
     const metaEl = $('#char-meta');
     if (metaEl) metaEl.textContent = `${c.age}岁 · ${escapeHtml(c.job)} · ${escapeHtml(c.tagline)}`;
+    const heroImg = $('#char-hero-img');
+    if (heroImg) {
+      heroImg.src = lobbyAsset(c.portrait || c.thumb);
+      heroImg.alt = c.name;
+    }
+    const sideImg = $('#side-picked-img');
+    if (sideImg) { sideImg.src = lobbyAsset(c.thumb); sideImg.alt = ''; }
+    const sideName = $('#side-picked-name');
+    if (sideName) sideName.textContent = c.name;
+    const navChar = $('#nav-char-val');
+    if (navChar) navChar.textContent = `${c.name} · ${c.job}`;
   }
   const counter = $('#char-counter');
   if (counter && idx >= 0) counter.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(chars.length).padStart(2, '0')}`;

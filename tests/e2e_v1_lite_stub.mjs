@@ -196,14 +196,14 @@ for (const name of PROFILES) {
     await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.char-card[data-id="linzhixia"].selected', { timeout: 25000 });
     await sleep(300);
-    await page.click('#lg-adv summary');
-    await sleep(180);
+    await page.click('#tab-adv');
+    await sleep(260);
     const services = await page.locator('#lobby-services').innerText();
     rec.checks.lobbyServices = services.replace(/\s+/g, ' ').trim();
     rec.checks.lobbyLite = /轻量数字人/.test(services) && /浏览器渲染/.test(services);
     await page.screenshot({ path: path.join(OUT, `${name}-lobby-advanced.png`) });
-    await page.click('#lg-adv summary');
-    await sleep(180);
+    await page.click('#tab-char');
+    await sleep(260);
     await page.click('.char-card[data-id="linzhixia"]');
     await sleep(150);
     rec.checks.startEnabled = !(await page.locator('#btn-start').isDisabled());
