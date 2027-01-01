@@ -33,8 +33,8 @@ class RecordApiTestCase(AioHTTPTestCase):
         srv.SESSIONS_DIR = self.old_sessions
         self.tmpdir.cleanup()
 
-    async def _play_full_game(self):
-        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia"})
+    async def _play_full_game(self, ui="v1"):
+        r = await self.client.post("/api/game/new", json={"avatar": "linzhixia", "ui": ui})
         self.assertEqual(r.status, 200)
         data = await r.json()
         sid = data["sid"]
@@ -72,6 +72,7 @@ class RecordApiTestCase(AioHTTPTestCase):
         self.assertEqual(rec0["initial_state"]["round"], 1)
         self.assertTrue(rec0["frames"][0]["events"])
         self.assertEqual(rec0["frames"][0]["events"][0]["type"], "narrator")
+        self.assertEqual(rec0["ui"], "v1")  # 未传 ui 时默认经典版，兼容旧客户端
         r = await self.client.get("/api/records")
         self.assertEqual(r.status, 200)
         self.assertEqual((await r.json())["records"], [])
@@ -80,13 +81,14 @@ class RecordApiTestCase(AioHTTPTestCase):
         self.assertEqual(r.status, 200)
 
         # 打完一整局
-        sid, _first, final, event_ids = await self._play_full_game()
+        sid, _first, final, event_ids = await self._play_full_game(ui="xr")
         self.assertTrue(final["state"]["finished"])
         rec_path = Path(self.tmpdir.name) / "records" / f"{sid}.json"
         rec = json.loads(rec_path.read_text(encoding="utf-8"))
         self.assertTrue(rec["finished"])
         self.assertIsNotNone(rec["finished_at"])
         self.assertEqual(rec["winner"]["side"], final["state"]["winner"]["side"])
+        self.assertEqual(rec["ui"], "xr")
         self.assertEqual(rec["player_count"], 9)
         self.assertEqual(len(rec["players"]), 9)
         self.assertTrue(all(p.get("role") for p in rec["players"]))
@@ -127,6 +129,7 @@ class RecordApiTestCase(AioHTTPTestCase):
         self.assertGreater(it["frame_count"], 2)
         self.assertFalse(it["vip_done"])  # 该测试未提交人类 VIP 票，vip 仍 voting
         self.assertEqual(it["human"]["char"], "linzhixia")
+        self.assertEqual(it["ui"], "xr")
 
         # 详情接口与导出
         r = await self.client.get(f"/api/records/{sid}")
@@ -184,7 +187,7 @@ class RecordApiTestCase(AioHTTPTestCase):
         old = srv.SESSIONS_DIR
         srv.SESSIONS_DIR = Path(self.tmpdir.name)
         try:
-            app2 = srv.build_app(llm_client=None, tts_enabled=True, face_enabled=False)
+            app2 = srv.build_app(llm_client=None, tts_enabled=True, face_enabled=False, audio_cache=True)
             async with TestClient(TestServer(app2)) as client2:
                 r = await client2.post("/api/game/new", json={"avatar": "zhouyu"})
                 data = await r.json()
@@ -219,6 +222,29 @@ class RecordApiTestCase(AioHTTPTestCase):
                 self.assertEqual(r.status, 200)
                 self.assertEqual(await r.read(), live_pcm)
                 self.assertEqual(len(calls), n_after)  # 第二次命中缓存
+                # 旧 stub 遗留的 1.2s 固定占位音（无 sidecar）：按语速校验判无效，丢弃并重新合成真实语音
+                cache_path.write_bytes(b"\x11\x22" * 28800)
+                cache_path.with_suffix(".json").unlink(missing_ok=True)
+                r = await client2.post(f"/api/records/{sid}/audio", json={"event": str(ev["id"])})
+                self.assertEqual(r.status, 200)
+                self.assertEqual(await r.read(), live_pcm)
+                self.assertGreater(len(calls), n_after)
+                self.assertTrue(cache_path.with_suffix(".json").is_file())
+                n_fixed = len(calls)
+                # 新缓存带 sidecar（文本哈希+字节数）：即使 TTS 返回短测试音频也按 sidecar 命中
+                r = await client2.post(f"/api/records/{sid}/audio", json={"event": str(ev["id"])})
+                self.assertEqual(r.status, 200)
+                self.assertEqual(await r.read(), live_pcm)
+                self.assertEqual(len(calls), n_fixed)
+                # sidecar 文本哈希不匹配（例如缓存被其他台词覆盖）：同样判定无效并重新合成
+                meta_path = cache_path.with_suffix(".json")
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                meta["text_sha1"] = "0" * 40
+                meta_path.write_text(json.dumps(meta), encoding="utf-8")
+                r = await client2.post(f"/api/records/{sid}/audio", json={"event": str(ev["id"])})
+                self.assertEqual(r.status, 200)
+                self.assertEqual(await r.read(), live_pcm)
+                self.assertGreater(len(calls), n_fixed)
                 # 回放补合成的单飞任务完成后释放内存条目，不随回放次数累积
                 self.assertFalse([k for k in app2["audio_jobs"]._jobs if k.startswith("rec:")])
 

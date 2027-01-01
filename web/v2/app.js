@@ -1211,7 +1211,7 @@ async function startGame() {
   try {
     const res = await api('POST', `${API}/game/new`, {
       avatar: selectedAvatar, board: selectedBoard || undefined, engine: selectedLlm || undefined,
-      thinking: selectedThinking || undefined,
+      thinking: selectedThinking || undefined, ui: 'v2',
     });
     if (!res.ok || res.data.error) throw new Error(res.data.error || '开局失败');
     sid = res.data.sid;
@@ -3549,9 +3549,10 @@ async function loadRecordsList() {
     const boardLabel = it.board_name || it.board || '';
     const countLabel = `${Number(it.player_count) || 0} 人局`;
     const boardTxt = boardLabel ? (String(boardLabel).includes('人局') ? boardLabel : `${boardLabel} · ${countLabel}`) : countLabel;
+    const uiLabel = ({ v1: '经典版', v2: '新版 UI', xr: 'WebXR' })[it.ui] || '经典版';
     return `<div class="record-item" data-sid="${escapeHtml(it.sid || '')}">
         <div class="rec-main">
-          <div class="rec-title">${escapeHtml(winText)}<span class="rec-side ${isWolf ? 'wolf' : 'good'}">${sideText}</span></div>
+          <div class="rec-title">${escapeHtml(winText)}<span class="rec-side ${isWolf ? 'wolf' : 'good'}">${sideText}</span><span class="rec-ui-tag">${escapeHtml(uiLabel)}记录</span></div>
           <div class="rec-meta">${escapeHtml(fmtReplayTime(it.finished_at || it.created))} · ${escapeHtml(boardTxt)}${humanTxt}</div>
           <div class="rec-sub">${it.rounds ? `${it.rounds} 轮` : '—'} · 时长 ${escapeHtml(fmtReplayDuration(it.duration_ms))} · ${Number(it.event_count) || 0} 条事件 · ${Number(it.frame_count) || 0} 段${it.vip_done ? ' · VIP 已揭晓' : ' · 未含 VIP 结果'}</div>
         </div>
@@ -3582,7 +3583,8 @@ function renderReplayBarMeta() {
   const boardLabel = rec.board_name || rec.board || '';
   const countLabel = rec.player_count ? `${rec.player_count} 人局` : '';
   const boardTxt = boardLabel ? (String(boardLabel).includes('人局') || !countLabel ? boardLabel : `${boardLabel} · ${countLabel}`) : countLabel;
-  const parts = ['历史回放', boardTxt, human.seat ? `你：${human.seat}号 ${human.name || ''}` : ''];
+  const uiLabel = ({ v1: '经典版', v2: '新版 UI', xr: 'WebXR' })[rec.ui] || '经典版';
+  const parts = ['历史回放', `${uiLabel}记录`, boardTxt, human.seat ? `你：${human.seat}号 ${human.name || ''}` : ''];
   el.textContent = parts.filter(Boolean).join(' · ');
 }
 

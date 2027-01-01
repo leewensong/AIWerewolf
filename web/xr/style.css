@@ -486,3 +486,22 @@ body.xr-preview #screen-game {
   .xr-page .lobby-deck .adv-body .services { grid-template-columns: 1fr; gap: 5px; }
   .xr-page .lobby-deck .adv-body .services .svc { padding: 5px 8px; font-size: 10.5px; }
 }
+
+/* ============================================================
+   历史回放（XR：桌面用 DOM 回放条；VR / ?xrpreview=1 用 3D 全息控制台）
+   ============================================================ */
+.replay-mode .xr-bottom, .replay-mode .xr-hint { display: none !important; }
+.replay-mode #btn-explode { display: none !important; }
+.replay-mode .overlay#overlay-end { padding-bottom: 128px; }
+.replay-mode .end-card { max-height: calc(94vh - 118px); }
+body.xr-preview .replay-bar, body.xr-preview .replay-start-hint { display: none !important; }
+body.xr-on .replay-bar, body.xr-on .replay-start-hint { display: none !important; }
+body.xr-preview.replay-mode .overlay#overlay-end { padding-bottom: 24px; }
+body.xr-preview.replay-mode .end-card { max-height: 92vh; }
+@media (max-width: 760px) {
+  .replay-mode .overlay#overlay-end { padding-bottom: 146px; }
+  .replay-mode .end-card { max-height: calc(94vh - 136px); }
+}
+
+.xr-screen .replay-bar { z-index: 95; }
+.xr-screen .replay-start-hint { z-index: 90; }

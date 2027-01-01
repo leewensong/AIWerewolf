@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -33,7 +34,8 @@ from engine.tts import TtsClient, tts_text  # noqa: E402
 from workers.manager import AsrWorker, FaceWorker  # noqa: E402
 
 LOG = logging.getLogger("werewolf")
-SESSIONS_DIR = ROOT / "data" / "sessions"
+DATA_DIR = Path(os.environ.get("WEREWOLF_DATA_DIR") or (ROOT / "data")).expanduser()
+SESSIONS_DIR = DATA_DIR / "sessions"
 SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
 SID_RE = re.compile(r"^[a-z0-9]{6,40}$")
 WEB_DIR = ROOT / "web"
@@ -176,7 +178,7 @@ class GameStore:
         self._records[sid] = rec
         return rec
 
-    def init_record(self, game: Game, initial_state: dict | None = None) -> None:
+    def init_record(self, game: Game, initial_state: dict | None = None, ui: str = "v1") -> None:
         """开局时创建完整回放记录：initial_state + 每个响应的 events 切片与公开状态快照。"""
         sid = game.s["sid"]
         s = game.s
@@ -197,6 +199,7 @@ class GameStore:
             "human": {"seat": human["seat"], "name": human["name"], "char": human["char"]},
             "human_name": human["name"],
             "human_char": human["char"],
+            "ui": ui if ui in ("v1", "v2", "xr") else "v1",
             "initial_state": initial_state if initial_state is not None else game.view(),
             "frames": [],
             "audio": {},
@@ -305,6 +308,7 @@ class GameStore:
                 "event_count": rec.get("event_count") or 0,
                 "frame_count": len(rec.get("frames") or []),
                 "vip_done": bool(rec.get("vip_done")),
+                "ui": rec.get("ui") or "v1",
                 "size": path.stat().st_size,
             })
             if len(items) >= max(1, limit):
@@ -316,6 +320,48 @@ class GameStore:
             return None
         with self._record_lock:
             return self._load_record(sid)
+
+
+def _text_sha1(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
+def _pcm_duration_ok(pcm: bytes, text: str) -> bool:
+    """旧缓存没有 sidecar 时的语速合理性校验，拦截固定 1.2s 测试占位音这类假缓存。"""
+    if not pcm or len(pcm) % 2 or len(pcm) < 2 * 24000 * 0.4:
+        return False
+    dur = len(pcm) / 2 / 24000.0
+    chars = len(re.sub(r"[\s！？。，、,.!?…：:；;“”‘’（）()【】\[\]—\-]", "", text or ""))
+    if chars >= 4 and chars / max(dur, 0.001) > 5.8:
+        return False
+    return True
+
+
+def _pcm_cache_valid(cache: Path, pcm: bytes, text: str) -> bool:
+    """校验磁盘回放缓存：新缓存校验 sidecar 的文本哈希与字节数；旧缓存按语速兜底校验。"""
+    if not pcm or len(pcm) % 2:
+        return False
+    meta_path = cache.with_suffix(".json")
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            return (isinstance(meta, dict) and meta.get("text_sha1") == _text_sha1(text)
+                    and int(meta.get("bytes") or 0) == len(pcm))
+        except Exception:  # noqa: BLE001
+            return False
+    return _pcm_duration_ok(pcm, text)
+
+
+def _write_pcm_cache(cache: Path, pcm: bytes, text: str) -> None:
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cache.with_name(f".{cache.name}.{time.time_ns()}.tmp")
+    tmp.write_bytes(pcm)
+    tmp.replace(cache)
+    meta_path = cache.with_suffix(".json")
+    meta_tmp = meta_path.with_name(f".{meta_path.name}.{time.time_ns()}.tmp")
+    meta_tmp.write_text(json.dumps({"text_sha1": _text_sha1(text), "bytes": len(pcm)}, ensure_ascii=False),
+                        encoding="utf-8")
+    meta_tmp.replace(meta_path)
 
 
 class AudioJob:
@@ -481,11 +527,7 @@ class AudioJobs:
                 else:
                     if self._cache_dir is not None and SID_RE.match(job.sid or ""):
                         try:
-                            d = self._cache_dir / job.sid
-                            d.mkdir(parents=True, exist_ok=True)
-                            tmp = d / f".{job.ev_id}.{time.time_ns()}.tmp"
-                            tmp.write_bytes(pcm)
-                            tmp.replace(d / f"{job.ev_id}.pcm")
+                            _write_pcm_cache(self._cache_dir / job.sid / f"{job.ev_id}.pcm", pcm, job.text)
                         except Exception as exc:  # noqa: BLE001
                             LOG.warning("缓存 TTS 音频失败 %s ev%s: %s", job.sid, job.ev_id, exc)
                     job.state = "done"
@@ -846,7 +888,8 @@ async def api_new_game(request):
     app["store"].games[sid] = app["store"].attach(game)
     app["store"].save(game)
     try:
-        store.init_record(game, initial_state)
+        ui = str(body.get("ui") or "v1") if isinstance(body, dict) else "v1"
+        store.init_record(game, initial_state, ui=ui)
         store.record_frame(game, res, "new")
     except Exception as exc:  # noqa: BLE001
         LOG.warning("写入对局记录失败 %s: %s", sid, exc)
@@ -1353,12 +1396,23 @@ async def api_record_audio(request):
     if not text:
         return err("语音文本为空", 502)
     cache = store.audio_path(sid, ev_id)
+    cache_enabled = bool(app.get("audio_cache_enabled"))
     pcm = b""
-    if cache.is_file():
+    if cache_enabled and cache.is_file():
         try:
-            pcm = cache.read_bytes()
+            cached = cache.read_bytes()
         except OSError:
-            pcm = b""
+            cached = b""
+        if _pcm_cache_valid(cache, cached, text):
+            pcm = cached
+        else:
+            # 旧版 stub E2E 留下的占位假音频 / 文本不匹配缓存：丢弃并重新合成真实语音
+            try:
+                cache.unlink(missing_ok=True)
+                cache.with_suffix(".json").unlink(missing_ok=True)
+            except OSError:
+                pass
+            LOG.warning("回放音频缓存无效，已丢弃并重新合成：%s ev%s", sid, ev_id)
     if not pcm:
         jobs: AudioJobs = app["audio_jobs"]
         job = None
@@ -1379,13 +1433,11 @@ async def api_record_audio(request):
         if job is None or job.state != "done":
             return err("语音合成被中断，请重试", 502)
         pcm = job.pcm
-        try:
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache.with_name(f".{ev_id}.{time.time_ns()}.tmp")
-            tmp.write_bytes(pcm)
-            tmp.replace(cache)
-        except OSError as exc:
-            LOG.warning("缓存回放音频失败 %s ev%s: %s", sid, ev_id, exc)
+        if cache_enabled:
+            try:
+                _write_pcm_cache(cache, pcm, text)
+            except OSError as exc:
+                LOG.warning("缓存回放音频失败 %s ev%s: %s", sid, ev_id, exc)
         jobs.release(job_sid, ev_id, job)
     resp = web.StreamResponse(status=200, headers={
         "Content-Type": "audio/L16; rate=24000; channels=1",
@@ -1476,7 +1528,8 @@ async def proxy_chat_frames(request):
 async def on_startup(app):
     app["http"] = ClientSession()
     app["store"] = GameStore(app["llm_client"], app.get("llm_engines") or {})
-    app["audio_jobs"].set_cache_dir(app["store"].audio_cache_dir)
+    if app.get("audio_cache_enabled"):
+        app["audio_jobs"].set_cache_dir(app["store"].audio_cache_dir)
     face: FaceWorker = app["face"]
     if face.needs_worker:
         await asyncio.to_thread(face.start)
@@ -1518,7 +1571,7 @@ async def on_cleanup(app):
 
 
 def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tts_url=None,
-              asr_enabled=False, face_mode=None):
+              asr_enabled=False, face_mode=None, audio_cache=None):
     app = web.Application(client_max_size=16 * 1024 * 1024)
     app["llm_client"] = llm_client
     engines: dict[str, LLMClient] = {}
@@ -1534,13 +1587,15 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
     app["tts_enabled"] = tts_enabled
     app["tts"] = TtsClient(tts_url)
     app["audio_jobs"] = AudioJobs(app["tts"], enabled=tts_enabled)
+    # 只有真实对局服务才把实时 TTS 落盘成回放缓存；--stub 测试服务/隔离测试不写生产缓存，避免假 TTS 污染历史回放
+    app["audio_cache_enabled"] = (llm_client is not None) if audio_cache is None else bool(audio_cache)
     # face_mode: lite=浏览器内轻量渲染（不启动 worker）/ standard=服务端 RealFaceXG 帧渲染 / off=关闭。
     # 默认 face_enabled=True → standard（保持 build_app 既有语义）；main() 默认 lite。
     app["face"] = FaceWorker(enabled=face_enabled, mode=face_mode)
     app["asr"] = AsrWorker(enabled=asr_enabled)
     # ASR 术语校准：stub/无 LLM 的测试环境只有词典快路径；真实模式走 本地 Qwen4 → DeepSeek(关思考)
     app["asr_calibrator"] = AsrCalibrator.from_env(with_llm=llm_client is not None)
-    app["presence"] = PresenceBoard(visits_path=ROOT / "data" / "presence_visits.json")
+    app["presence"] = PresenceBoard(visits_path=DATA_DIR / "presence_visits.json")
     app["prewarm"] = prewarm
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)

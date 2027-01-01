@@ -102,6 +102,18 @@ let vrVipStep = 'vip';
 let vrReviewPage = 0;
 let endRestarting = false;
 
+// 历史回放：三个版本共用同一份服务端记录，回放时用当前页面版本的 UI（经典/新版/WebXR）渲染
+let replayMode = false;
+let replaySid = null;
+let replayRecord = null;
+let replayFrames = [];
+let replayFrameIdx = -1;
+let replayPlaying = false;
+let replayPaused = false;
+let replayFinished = false;
+let replayRunToken = 0;
+let replayPrefetched = new Set();
+
 // XR 场景 / 舞台 / 控制台状态
 let scene = null;
 let xrSupported = false;
@@ -132,7 +144,7 @@ function presenceInfo() {
   const chapter = [`第 ${state.round} 轮`, state.phase_label || ''].filter(Boolean).join(' · ');
   return { name, page: 'game', chapter: chapter.slice(0, 80) };
 }
-function syncPresence() { presence.update(presenceInfo()); }
+function syncPresence() { if (!replayMode) presence.update(presenceInfo()); }
 
 // ------------------------------ API / Toast ------------------------------
 async function api(method, url, body, opts = {}) {
@@ -186,7 +198,7 @@ const audio = {
       masterGain.gain.value = volume;
       masterGain.connect(audioCtx.destination);
     }
-    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    if (audioCtx.state === 'suspended' && !replayPaused) audioCtx.resume().catch(() => {});
     return audioCtx;
   },
 };
@@ -363,7 +375,7 @@ const litePool = {
   atlasCtx: null,
   atlasErrors: 0,
   nextBatch: 0,
-  isActive() { return this.active || XR_PREVIEW; },
+  isActive() { return this.active; },
   async init() {
     if (this.initPromise) return this.initPromise;
     this.initPromise = (async () => {
@@ -696,7 +708,7 @@ class Playback {
 }
 
 async function streamPCM(ev, pb, withFrames) {
-  const waitMs = ev.mine ? 40000 : 25000;
+  const waitMs = replayMode ? 60000 : (ev.mine ? 40000 : 25000);
   const tctl = new AbortController();
   const waitTimer = setTimeout(() => { try { tctl.abort(); } catch (e) {} }, waitMs);
   let signal = pb.signal;
@@ -705,7 +717,10 @@ async function streamPCM(ev, pb, withFrames) {
   } catch (e) { signal = pb.signal; }
   let resp;
   try {
-    resp = await fetch(apiPath(`api/game/${sid}/audio`), {
+    const audioUrl = replayMode && replaySid
+      ? apiPath(`api/records/${encodeURIComponent(replaySid)}/audio`)
+      : apiPath(`api/game/${sid}/audio`);
+    resp = await fetch(audioUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ event: ev.id }),
@@ -721,7 +736,7 @@ async function streamPCM(ev, pb, withFrames) {
     return false;
   }
   if (!resp.ok || !resp.body) return false;
-  if (ev.mine) setDockBusy('你的发言语音已就绪，正在播放…', true);
+  if (ev.mine && !replayMode) setDockBusy('你的发言语音已就绪，正在播放…', true);
   const ctx = audio.ensure();
   const reader = resp.body.getReader();
   pb.trackReader(reader);
@@ -963,6 +978,7 @@ function needLabel(n = need) {
 }
 
 function buildConsoleModel() {
+  if (replayMode) return buildReplayConsoleModel();
   const n = need;
   if (xrRec) {
     return {
@@ -1255,7 +1271,14 @@ function refreshConsole() {
   if (!scene) return;
   syncVrEnd();
   let hint = '';
-  if (xrRec) hint = '正在录音…再次点击「停止并发送」结束';
+  if (replayMode) {
+    const total = replayFrames.length;
+    hint = replayFinished ? '回放完成 · 可重播或退出回放'
+      : replayPaused ? `回放已暂停 · 第 ${Math.max(1, replayFrameIdx + 1)} / ${total} 段`
+        : (replayPlaying ? `回放中 · 第 ${Math.max(1, replayFrameIdx + 1)} / ${total} 段`
+          : `回放已就绪 · 共 ${total} 段，点击「▶ 播放」开始`);
+  }
+  else if (xrRec) hint = '正在录音…再次点击「停止并发送」结束';
   else if (xrRecBusy) hint = '正在识别语音…';
   else if (need) hint = `轮到你：${needLabel(need)}`;
   else if (consoleBusyText) hint = consoleBusyText;
@@ -1970,7 +1993,7 @@ async function startGame() {
   try {
     const res = await api('POST', 'api/game/new', {
       avatar: selectedAvatar, board: selectedBoard || undefined, engine: selectedLlm || undefined,
-      thinking: selectedThinking || undefined,
+      thinking: selectedThinking || undefined, ui: 'xr',
     });
     if (!res.ok || res.data.error) throw new Error(res.data.error || '开局失败');
     sid = res.data.sid;
@@ -2169,6 +2192,7 @@ function queuedSliceCount() {
 // 最多预取到“当前播放中的一片 + 前面 1 片（约 1 位 AI 发言/行动）”，绝不连续往后推演，
 // 否则服务器会把后面一两天都跑完，3D 牌桌上的死亡与语音/事件播放完全脱节。
 function maybePumpAdvance() {
+  if (replayMode) return;
   if (pumping || exploding || serverBusy || !sid || !state) return;
   if (state.finished || need || !moreSlice) return;
   if (queuedSliceCount() >= 2) return;
@@ -2619,7 +2643,7 @@ function renderHud() {
   const rv = $('#btn-review');
   if (rv) rv.hidden = !state.finished;
   const eb = $('#btn-explode');
-  if (eb) eb.hidden = !state.can_explode;
+  if (eb) eb.hidden = replayMode || !state.can_explode;
   refreshConsole();
   syncPresence();
 }
@@ -3025,6 +3049,7 @@ function pickCandidate(seat) {
 }
 
 function onSeatClick(seat, source = '') {
+  if (replayMode) return;
   if (source) lastSeatPick = { seat, source, t: Date.now() };
   if (!ui.type) return;
   if (ui.type === 'witch') {
@@ -3454,6 +3479,15 @@ function onDockConfirm() {
 // 全息控制台按钮 → 与底部 dock 共用同一套动作分发
 function handleConsoleAction(id) {
   if (!scene) return;
+  id = String(id || '');
+  if (replayMode && id.startsWith('replay-')) {
+    if (id === 'replay-toggle' || id === 'replay-restart') onReplayToggle();
+    else if (id === 'replay-prev') onReplayPrev();
+    else if (id === 'replay-next') onReplayNext();
+    else if (id === 'replay-exit') backToLobby();
+    refreshConsole();
+    return;
+  }
   if (id && String(id).startsWith('end-')) { handleEndAction(String(id)); return; }
   if (id === 'skip') { skipCurrent(); return; }
   if (id === 'mic') { toggleXRRec(); return; }
@@ -3475,6 +3509,7 @@ function handleConsoleAction(id) {
 }
 
 async function submitAction(payload) {
+  if (replayMode) return;
   if (!sid || !state || submitting) return;
   submitting = true;
   cancelRecording();
@@ -3511,6 +3546,7 @@ async function submitAction(payload) {
 
 // ------------------------------ 狼人自爆 ------------------------------
 async function explodeNow() {
+  if (replayMode) return;
   if (!sid || !state || !state.can_explode || exploding || submitting) return;
   const ok = window.confirm('确认自爆？\n\n你将亮明【狼人】身份立即出局，当天剩余发言与投票全部终止，直接进入黑夜。');
   if (!ok) return;
@@ -3650,6 +3686,7 @@ function stopVipWatch() {
 }
 
 function ensureVipWatch(delay = 900) {
+  if (replayMode) return;
   if (vipWatching) return;
   if (!state || !state.finished || !state.vip || state.vip.status !== 'voting') return;
   vipWatching = true;
@@ -3687,6 +3724,21 @@ function renderVipDom(vip) {
   if (!el) return;
   if (!vip) { stopVipWatch(); el.hidden = true; el.innerHTML = ''; return; }
   el.hidden = false;
+  if (replayMode) {
+    stopVipWatch();
+    vipBusy = false;
+    if (vip.status === 'done') {
+      vipPick = null; scapegoatPick = null; vrVipStep = 'vip';
+      const hasSg = !!(vip.scapegoat_text || (vip.scapegoat_winners || []).length);
+      el.innerHTML = vipResultCard(vip, 'vip') + (hasSg ? vipResultCard(vip, 'scapegoat') : '');
+      return;
+    }
+    el.innerHTML = `<div class="vip-card vip-waiting">
+        <div class="vip-title">🏆 本局 VIP / 🍳 本局背锅侠 评选</div>
+        <div class="vip-replay-note">${vip.status === 'voting' ? '历史回放为只读：本局结束时赛后评选尚未揭晓，回放中不参与投票。' : '本局未进行赛后评选。'}</div>
+      </div>`;
+    return;
+  }
   if (vip.status === 'done') {
     stopVipWatch();
     vipPick = null; scapegoatPick = null; vipBusy = false;
@@ -3740,6 +3792,7 @@ function renderVip(vip) {
 }
 
 async function submitVipVote() {
+  if (replayMode) return;
   if (!sid || !state || !state.vip || state.vip.status !== 'voting' || vipPick == null || scapegoatPick == null
     || vipPick === scapegoatPick || vipBusy) return;
   vipBusy = true;
@@ -3790,6 +3843,7 @@ function syncVipStepFromPicks() {
 }
 
 function onEndVipClick(e) {
+  if (replayMode) return;
   const cand = e.target.closest('[data-vip]');
   if (cand && !vipBusy) {
     vipPick = Number(cand.dataset.vip);
@@ -3809,6 +3863,7 @@ function onEndVipClick(e) {
 }
 
 function vipEditableNow() {
+  if (replayMode) return false;
   return !!(state && state.finished && state.vip && state.vip.status === 'voting'
     && !vipBusy && !state.vip.human_voted && !endRestarting);
 }
@@ -3833,6 +3888,8 @@ function pickEndVipCandidate(kind, seat) {
 
 function handleEndAction(id) {
   if (!state || !state.finished || !endFlowActive) return;
+  if (replayMode && id === 'end-again') { playReplayFrom(0); return; }
+  if (replayMode && id === 'end-lobby') { leaveEndToLobby(); return; }
   if (id === 'end-page-roles') { vrEndPage = 'roles'; refreshConsole(); return; }
   if (id === 'end-page-review') {
     vrEndPage = 'review';
@@ -3882,12 +3939,14 @@ function handleEndAction(id) {
 }
 
 async function restartSameGame() {
+  if (replayMode) { playReplayFrom(0); return; }
   if (!state || !state.finished || endRestarting || submitting) return;
   const cfg = {
     avatar: (state.human && state.human.char) || selectedAvatar,
     board: state.board || selectedBoard || undefined,
     engine: state.engine || selectedLlm || undefined,
     thinking: state.thinking || selectedThinking || undefined,
+    ui: 'xr',
   };
   if (!cfg.avatar) return;
   endRestarting = true;
@@ -3957,9 +4016,463 @@ function showEndOverlay(tab = 'roles') {
   renderReview(state.review);
   renderVip(state.vip);
   switchEndTab(tab);
+  const again = $('#btn-again');
+  if (again) again.textContent = replayMode ? '🔁 再看一遍' : '再来一局';
   ov.hidden = XR_PREVIEW;
   renderDraftBox();
   refreshConsole();
+}
+
+// ------------------------------ 历史回放（完整记录 → 接近实况重播；经典/新版/WebXR 共用记录） ------------------------------
+function replayClone(obj) {
+  if (obj == null) return obj;
+  try {
+    if (typeof structuredClone === 'function') return structuredClone(obj);
+  } catch (e) {}
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function fmtReplayTime(ts) {
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return '时间未知';
+  const d = new Date(n * 1000);
+  const p = (x) => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function fmtReplayDuration(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return '—';
+  const sec = Math.max(1, Math.round(n / 1000));
+  if (sec < 60) return `${sec} 秒`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s ? `${m} 分 ${s} 秒` : `${m} 分钟`;
+}
+
+function replayUiLabel(ui) {
+  const map = { v1: '经典版', v2: '新版 UI', xr: 'WebXR' };
+  return map[ui] || '经典版';
+}
+
+function replayBoardText(rec) {
+  const boardLabel = rec.board_name || rec.board || '';
+  const countLabel = rec.player_count ? `${rec.player_count} 人局` : '';
+  return boardLabel ? (String(boardLabel).includes('人局') || !countLabel ? boardLabel : `${boardLabel} · ${countLabel}`) : countLabel;
+}
+
+// 3D 全息控制台在回放模式下显示回放控制（VR / ?xrpreview=1 没有 DOM 回放条）
+function buildReplayConsoleModel() {
+  const total = replayFrames.length;
+  const idx = replayFrameIdx;
+  const rec = replayRecord || {};
+  const human = rec.human || {};
+  let label = '▶ 播放';
+  if (replayFinished) label = '🔁 重播';
+  else if (replayPlaying) label = replayPaused ? '▶ 继续' : '⏸ 暂停';
+  const buttons = [
+    { id: 'replay-toggle', label, kind: 'primary' },
+    { id: 'replay-prev', label: '⏮ 上一段', kind: 'ghost', disabled: total <= 1 || idx <= 0 || (replayFinished && total <= 1) },
+    { id: 'replay-next', label: '⏭ 下一段', kind: 'ghost', disabled: total <= 1 || idx >= total - 1 || replayFinished },
+    { id: 'replay-exit', label: '退出回放', kind: 'danger' },
+  ];
+  const st = (idx >= 0 && replayFrames[idx] && replayFrames[idx].state) || {};
+  const phase = st.phase_label || (st.finished ? '对局结束' : '');
+  let status = total ? `共 ${total} 段` : '暂无回放';
+  if (idx >= 0 && total) {
+    const stateTxt = replayFinished ? '回放完成' : (replayPaused ? '已暂停' : (replayPlaying ? '播放中' : '已定位'));
+    status = `第 ${idx + 1} / ${total} 段 · ${stateTxt}${phase ? ` · ${phase}` : ''}`;
+  }
+  const sub = [replayUiLabel(rec.ui) + '记录', replayBoardText(rec), human.seat ? `你：${human.seat}号 ${human.name || ''}` : '']
+    .filter(Boolean).join(' · ');
+  return {
+    title: '历史回放',
+    subtitle: (sub ? sub + '。' : '') + '用当前版本界面重看整局；回放中仅可控制播放，不会影响对局数据。',
+    status,
+    buttons,
+  };
+}
+
+async function openRecordsModal() {
+  const m = $('#modal-records');
+  if (!m) return;
+  m.hidden = false;
+  await loadRecordsList();
+}
+function closeRecordsModal() {
+  const m = $('#modal-records');
+  if (m) m.hidden = true;
+}
+
+async function loadRecordsList() {
+  const list = $('#records-list');
+  if (!list) return;
+  list.innerHTML = '<div class="log-empty">加载中…</div>';
+  const r = await api('GET', 'api/records?limit=50', undefined, { timeout: 15000 });
+  if (!r.ok || !r.data || r.data.error) {
+    list.innerHTML = '<div class="log-empty">加载回放记录失败，请稍后重试</div>';
+    return;
+  }
+  const arr = r.data.records || [];
+  if (!arr.length) {
+    list.innerHTML = '<div class="log-empty">还没有可回放的历史记录<br><span class="records-empty-sub">打完一局并结算后，整局过程会自动保存在这里</span></div>';
+    return;
+  }
+  list.innerHTML = arr.map((it) => {
+    const isWolf = !!(it.winner && it.winner.side === 'wolf');
+    const sideText = isWolf ? '狼人胜' : '好人胜';
+    const winText = (it.winner && it.winner.text) || sideText;
+    const human = it.human || {};
+    const humanTxt = human.seat ? ` · 你扮演 ${human.seat}号 ${escapeHtml(human.name || '')}` : '';
+    const uiLabel = replayUiLabel(it.ui);
+    return `<div class="record-item" data-sid="${escapeHtml(it.sid || '')}">
+        <div class="rec-main">
+          <div class="rec-title">${escapeHtml(winText)}<span class="rec-side ${isWolf ? 'wolf' : 'good'}">${sideText}</span><span class="rec-ui-tag">${escapeHtml(uiLabel)}记录</span></div>
+          <div class="rec-meta">${escapeHtml(fmtReplayTime(it.finished_at || it.created))} · ${escapeHtml(replayBoardText(it))}${humanTxt}</div>
+          <div class="rec-sub">${it.rounds ? `${it.rounds} 轮` : '—'} · 时长 ${escapeHtml(fmtReplayDuration(it.duration_ms))} · ${Number(it.event_count) || 0} 条事件 · ${Number(it.frame_count) || 0} 段${it.vip_done ? ' · VIP 已揭晓' : ' · 未含 VIP 结果'}</div>
+        </div>
+        <div class="rec-actions">
+          <button type="button" class="rec-play" data-play="${escapeHtml(it.sid || '')}">▶ 回放</button>
+          <a class="rec-dl" href="${escapeHtml(apiPath(`api/records/${encodeURIComponent(it.sid || '')}/download`))}" download title="导出完整回放记录 JSON">导出</a>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function onRecordsListClick(e) {
+  const btn = e.target.closest('[data-play]');
+  if (!btn) return;
+  const s = btn.dataset.play;
+  if (!s) return;
+  closeRecordsModal();
+  try { audio.ensure(); } catch (err) {}
+  startReplay(s, { autoplay: true });
+}
+
+// ---- 回放控制条（桌面 / 手机 DOM；VR 内由全息控制台承载同一组控制） ----
+function renderReplayBarMeta() {
+  const el = $('#replay-title');
+  if (!el) return;
+  const rec = replayRecord || {};
+  const human = rec.human || {};
+  const parts = ['历史回放', `${replayUiLabel(rec.ui)}记录`, replayBoardText(rec), human.seat ? `你：${human.seat}号 ${human.name || ''}` : ''];
+  el.textContent = parts.filter(Boolean).join(' · ');
+}
+
+function updateReplayBar() {
+  if (!replayMode) return;
+  const bar = $('#replay-bar');
+  if (bar) bar.hidden = false;
+  const total = replayFrames.length;
+  const idx = replayFrameIdx;
+  const range = $('#replay-progress');
+  if (range) {
+    range.max = String(Math.max(0, total - 1));
+    range.value = String(idx >= 0 ? Math.min(idx, Math.max(0, total - 1)) : 0);
+    range.disabled = total <= 1;
+  }
+  const prev = $('#replay-prev');
+  const next = $('#replay-next');
+  if (prev) prev.disabled = total <= 1 || idx <= 0 || (replayFinished && total <= 1);
+  if (next) next.disabled = total <= 1 || idx >= total - 1 || replayFinished;
+  let label = '▶ 播放';
+  if (replayFinished) label = '🔁 重播';
+  else if (replayPlaying) label = replayPaused ? '▶ 继续' : '⏸ 暂停';
+  const toggle = $('#replay-toggle');
+  if (toggle) {
+    toggle.textContent = label;
+    toggle.title = replayPaused ? '继续回放' : (replayPlaying ? '暂停回放' : '开始回放');
+  }
+  const hint = $('#replay-start-hint');
+  if (hint) hint.hidden = !(idx < 0 && !replayPlaying && !replayFinished);
+  const txt = $('#replay-progress-text');
+  if (txt) {
+    if (!total) txt.textContent = '暂无可回放内容';
+    else if (idx < 0) txt.textContent = `准备就绪 · 共 ${total} 段`;
+    else {
+      const st = (replayFrames[idx] && replayFrames[idx].state) || {};
+      const phase = st.phase_label || (st.finished ? '对局结束' : '');
+      const status = replayFinished ? '回放完成' : (replayPaused ? '已暂停' : (replayPlaying ? '播放中' : '已定位'));
+      txt.textContent = `第 ${idx + 1} / ${total} 段 · ${status}${phase ? ` · ${phase}` : ''}`;
+    }
+  }
+  refreshConsole();
+}
+
+function prefetchReplayAround(index) {
+  if (!replayMode || !replaySid || !soundOn || !ttsAvailable) return;
+  let added = 0;
+  const end = Math.min(replayFrames.length - 1, index + 2);
+  for (let k = index; k <= end && added < 4; k++) {
+    for (const ev of (replayFrames[k] && replayFrames[k].events) || []) {
+      if (!ev || !ev.text || (ev.type !== 'narrator' && ev.type !== 'speech')) continue;
+      const key = String(ev.id);
+      if (replayPrefetched.has(key)) continue;
+      replayPrefetched.add(key);
+      added += 1;
+      fetch(apiPath(`api/records/${encodeURIComponent(replaySid)}/audio`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event: ev.id }),
+      }).then((r) => r.arrayBuffer()).catch(() => { replayPrefetched.delete(key); });
+      if (added >= 4) break;
+    }
+  }
+}
+
+function replayBaseline(index) {
+  if (!replayRecord) return null;
+  if (index <= 0) {
+    return replayClone(replayRecord.initial_state || (replayFrames[0] && replayFrames[0].state) || null);
+  }
+  const prev = replayFrames[index - 1];
+  return replayClone(prev && prev.state ? prev.state : replayRecord.initial_state || null);
+}
+
+function prepareReplayAt(index) {
+  const base = replayBaseline(index);
+  resetGameView();
+  enterGameScreen();
+  state = base || null;
+  need = null;
+  let maxId = 0;
+  for (let k = 0; k < index && k < replayFrames.length; k++) {
+    for (const ev of (replayFrames[k] && replayFrames[k].events) || []) {
+      if (typeof ev.id === 'number' && ev.id > maxId) maxId = ev.id;
+    }
+  }
+  lastEvId = maxId;
+  syncSeerChecksFromState();
+  if (state) {
+    seatsBuilt = true;
+    if (scene) scene.setMeta({ characters: meta.characters });
+    syncSceneState();
+    renderHud();
+    renderMeCard();
+    renderLogFromState();
+    if (state.human && state.human.char) face.show(state.human.char);
+    updateStageView({
+      mode: 'idle', tone: '', seat: null, activeSeat: null, char: null, seatLabel: '—', name: '历史回放',
+      tag: '📼 回放', text: state.phase_label ? `回放 · ${state.phase_label}` : '历史回放，点击播放开始', hint: '',
+    });
+  }
+  setDockIdle('历史回放');
+  updateReplayBar();
+}
+
+function abortReplayRun() {
+  replayRunToken += 1;
+  replayPlaying = false;
+  replayPaused = false;
+  replayFinished = false;
+  if (activePlayback) { try { activePlayback.abort(); } catch (e) {} }
+  if (audioCtx && audioCtx.state === 'suspended') { try { audioCtx.resume().catch(() => {}); } catch (e) {} }
+  if (replayMode) updateReplayBar();
+}
+
+function awaitReplayGate(token) {
+  return new Promise((resolve) => {
+    const check = () => {
+      if (!replayMode || token !== replayRunToken || !replayPlaying) { resolve(false); return; }
+      if (!replayPaused) { resolve(true); return; }
+      setTimeout(check, 80);
+    };
+    check();
+  });
+}
+
+async function runReplayLoop(startIdx, token) {
+  const total = replayFrames.length;
+  for (let i = startIdx; i < total; i++) {
+    if (token !== replayRunToken || !replayMode) return;
+    if (!(await awaitReplayGate(token))) return;
+    replayFrameIdx = i;
+    updateReplayBar();
+    prefetchReplayAround(i);
+    const frame = replayFrames[i] || {};
+    for (const ev of frame.events || []) {
+      if (token !== replayRunToken || !replayMode) return;
+      if (!(await awaitReplayGate(token))) return;
+      try {
+        await handleEvent(ev);
+      } catch (e) {
+        console.error('[replay event]', ev, e);
+      }
+    }
+    if (token !== replayRunToken || !replayMode) return;
+    if (!(await awaitReplayGate(token))) return;
+    if (frame.state) {
+      applySnapshot({ __wwSnapshot: true, state: replayClone(frame.state), hasNeed: false, need: null });
+    }
+    if (i < total - 1) {
+      await new Promise((res) => setTimeout(res, 160));
+      if (token !== replayRunToken || !replayMode) return;
+    }
+  }
+  if (token !== replayRunToken || !replayMode) return;
+  if (!(await awaitReplayGate(token))) return;
+  replayFrameIdx = Math.max(0, total - 1);
+  replayPlaying = false;
+  replayPaused = false;
+  replayFinished = true;
+  if (audioCtx && audioCtx.state === 'suspended') { try { audioCtx.resume().catch(() => {}); } catch (e) {} }
+  updateReplayBar();
+  setDockIdle('回放结束');
+  showEndOverlay();
+}
+
+function playReplayFrom(startIdx) {
+  if (!replayMode || !replayFrames.length) return;
+  const idx = Math.max(0, Math.min(replayFrames.length - 1, Number(startIdx) || 0));
+  abortReplayRun();
+  const token = replayRunToken;
+  prepareReplayAt(idx);
+  replayFrameIdx = idx;
+  replayPlaying = true;
+  replayPaused = false;
+  replayFinished = false;
+  try { audio.ensure(); } catch (e) {}
+  updateReplayBar();
+  runReplayLoop(idx, token).catch((e) => {
+    console.error('[replay]', e);
+    if (token === replayRunToken) {
+      replayPlaying = false;
+      replayPaused = false;
+      updateReplayBar();
+      toast('回放中断：' + ((e && e.message) || e), true);
+    }
+  });
+}
+
+function showReplaySnapshotAt(index) {
+  if (!replayMode || !replayFrames.length) return;
+  const idx = Math.max(0, Math.min(replayFrames.length - 1, Number(index) || 0));
+  abortReplayRun();
+  prepareReplayAt(idx);
+  const frame = replayFrames[idx];
+  if (frame && frame.state) {
+    applySnapshot({ __wwSnapshot: true, state: replayClone(frame.state), hasNeed: false, need: null });
+    renderLogFromState();
+  }
+  replayFrameIdx = idx;
+  replayPlaying = false;
+  replayPaused = false;
+  replayFinished = false;
+  updateReplayBar();
+}
+
+function seekReplayFrame(index, { autoplay = false } = {}) {
+  if (!replayMode || !replayFrames.length) return;
+  const idx = Math.max(0, Math.min(replayFrames.length - 1, Number(index) || 0));
+  if (autoplay) playReplayFrom(idx);
+  else showReplaySnapshotAt(idx);
+}
+
+function restartReplay() {
+  if (!replayMode) return;
+  playReplayFrom(0);
+}
+
+function pauseReplay() {
+  if (!replayMode || !replayPlaying || replayPaused) return;
+  replayPaused = true;
+  if (audioCtx && audioCtx.state === 'running') { try { audioCtx.suspend().catch(() => {}); } catch (e) {} }
+  updateReplayBar();
+}
+
+function resumeReplay() {
+  if (!replayMode || !replayPaused) return;
+  replayPaused = false;
+  try { audio.ensure(); } catch (e) {}
+  updateReplayBar();
+}
+
+function onReplayToggle() {
+  if (!replayMode) return;
+  if (replayFinished) { playReplayFrom(0); return; }
+  if (replayPlaying) {
+    if (replayPaused) resumeReplay(); else pauseReplay();
+    return;
+  }
+  playReplayFrom(Math.max(0, replayFrameIdx));
+}
+
+function onReplayPrev() {
+  if (!replayMode || !replayFrames.length) return;
+  const target = replayFinished ? Math.max(0, replayFrames.length - 2) : Math.max(0, replayFrameIdx - 1);
+  playReplayFrom(target);
+}
+
+function onReplayNext() {
+  if (!replayMode || !replayFrames.length || replayFinished) return;
+  const target = replayFrameIdx < 0 ? 0 : Math.min(replayFrames.length - 1, replayFrameIdx + 1);
+  playReplayFrom(target);
+}
+
+function onReplayRangeInput() {
+  if (!replayMode || !replayFrames.length) return;
+  const range = $('#replay-progress');
+  const txt = $('#replay-progress-text');
+  if (!range || !txt) return;
+  const idx = Math.max(0, Math.min(replayFrames.length - 1, Number(range.value) || 0));
+  txt.textContent = `定位到第 ${idx + 1} / ${replayFrames.length} 段（松开后跳转）`;
+}
+
+function onReplayRangeChange() {
+  if (!replayMode || !replayFrames.length) return;
+  const range = $('#replay-progress');
+  if (!range) return;
+  const idx = Math.max(0, Math.min(replayFrames.length - 1, Number(range.value) || 0));
+  const wasPlaying = replayPlaying && !replayPaused;
+  seekReplayFrame(idx, { autoplay: wasPlaying });
+}
+
+async function startReplay(sid0, opts = {}) {
+  if (!sid0) return false;
+  const r = await api('GET', `api/records/${encodeURIComponent(sid0)}`, undefined, { timeout: 20000 });
+  if (!r.ok || !r.data || r.data.error) {
+    toast((r.data && r.data.error) || '加载回放失败', true);
+    return false;
+  }
+  const frames = Array.isArray(r.data.frames) ? r.data.frames : [];
+  if (!frames.length) {
+    toast('这份记录没有可回放的内容', true);
+    return false;
+  }
+  abortReplayRun();
+  replayRunToken += 1;
+  replayPlaying = false;
+  replayPaused = false;
+  replayFinished = false;
+  replayFrameIdx = -1;
+  replayMode = true;
+  replaySid = sid0;
+  replayRecord = r.data;
+  replayFrames = frames;
+  replayPrefetched = new Set();
+  sid = sid0;
+  document.body.classList.add('replay-mode');
+  history.replaceState(null, '', `?replay=${encodeURIComponent(sid0)}${XR_PREVIEW ? '&xrpreview=1' : ''}`);
+  const lobby = $('#screen-lobby');
+  const game = $('#screen-game');
+  if (lobby) lobby.classList.remove('active');
+  if (game) game.classList.add('active');
+  const m = $('#modal-records');
+  if (m) m.hidden = true;
+  const bar = $('#replay-bar');
+  if (bar) bar.hidden = false;
+  renderReplayBarMeta();
+  if (opts.autoplay !== false) {
+    playReplayFrom(0);
+  } else {
+    prepareReplayAt(0);
+    replayFrameIdx = -1;
+    replayPlaying = false;
+    replayPaused = false;
+    replayFinished = false;
+    updateReplayBar();
+  }
+  return true;
 }
 
 function openRules() { $('#modal-rules').hidden = false; }
@@ -4060,6 +4573,22 @@ window.__wwXR = {
   endCenterScreen: () => (scene && scene.debugEndCenterScreen ? scene.debugEndCenterScreen() : null),
   endRegionScreen: (id) => (scene && scene.debugEndRegionScreen ? scene.debugEndRegionScreen(id) : null),
   restartSameGame: () => restartSameGame(),
+  get replay() {
+    return {
+      mode: replayMode, sid: replaySid, frame: replayFrameIdx, total: replayFrames.length,
+      playing: replayPlaying, paused: replayPaused, finished: replayFinished,
+    };
+  },
+  startReplay: (s, opts) => startReplay(s, opts),
+  seekReplayFrame: (i, opts) => seekReplayFrame(i, opts),
+  playReplayFrom: (i) => playReplayFrom(i),
+  pauseReplay: () => pauseReplay(),
+  resumeReplay: () => resumeReplay(),
+  restartReplay: () => restartReplay(),
+  onReplayToggle: () => onReplayToggle(),
+  onReplayNext: () => onReplayNext(),
+  onReplayPrev: () => onReplayPrev(),
+  consoleAction: (id) => handleConsoleAction(id),
   setOrbit: (az, pol, dist) => scene && scene.setOrbit(az, pol, dist),
   previewConsole: (on) => scene && scene.setConsolePreview(on),
 };
@@ -4579,7 +5108,8 @@ async function init() {
     onConsoleAction: (id, source) => { handleConsoleAction(id); },
   });
   if (scene.setFrameHook) scene.setFrameHook((now) => litePool.frame(now));
-  if (XR_PREVIEW) litePool.setActive(true);
+  // 3D 模式（含普通桌面/触屏与真实 WebXR）始终启用轻量 3D 数字人：桌面显示左眼立体 billboard，进入 XR 后同池无缝切左右眼双目。
+  litePool.setActive(true);
   scene.renderer.xr.addEventListener('sessionstart', () => {
     document.body.classList.add('xr-on');
     litePool.setActive(true);
@@ -4588,7 +5118,8 @@ async function init() {
   });
   scene.renderer.xr.addEventListener('sessionend', () => {
     document.body.classList.remove('xr-on');
-    litePool.setActive(false);
+    // 退出 XR 后桌面 3D 仍保留轻量立体人像（左眼预览），不退回静态头像。
+    litePool.setActive(true);
     updateXrButton();
     refreshConsole();
   });
@@ -4599,6 +5130,31 @@ async function init() {
   bindLobbyGalleries();
   bindLobbyChat();
   $('#btn-start').addEventListener('click', startGame);
+  const recBtn = $('#btn-records-lobby');
+  if (recBtn) recBtn.addEventListener('click', openRecordsModal);
+  const recClose = $('#btn-records-close');
+  if (recClose) recClose.addEventListener('click', closeRecordsModal);
+  const recRefresh = $('#btn-records-refresh');
+  if (recRefresh) recRefresh.addEventListener('click', loadRecordsList);
+  const recList = $('#records-list');
+  if (recList) recList.addEventListener('click', onRecordsListClick);
+  const recModal = $('#modal-records');
+  if (recModal) recModal.addEventListener('click', (e) => { if (e.target.id === 'modal-records') closeRecordsModal(); });
+  const rbRestart = $('#replay-restart');
+  if (rbRestart) rbRestart.addEventListener('click', restartReplay);
+  const rbPrev = $('#replay-prev');
+  if (rbPrev) rbPrev.addEventListener('click', onReplayPrev);
+  const rbToggle = $('#replay-toggle');
+  if (rbToggle) rbToggle.addEventListener('click', onReplayToggle);
+  const rbNext = $('#replay-next');
+  if (rbNext) rbNext.addEventListener('click', onReplayNext);
+  const rbExit = $('#replay-exit');
+  if (rbExit) rbExit.addEventListener('click', backToLobby);
+  const rbRange = $('#replay-progress');
+  if (rbRange) {
+    rbRange.addEventListener('input', onReplayRangeInput);
+    rbRange.addEventListener('change', onReplayRangeChange);
+  }
   $('#btn-rules-lobby').addEventListener('click', openRules);
   $('#btn-rules').addEventListener('click', openRules);
   $('#btn-rules-close').addEventListener('click', closeRules);
@@ -4656,10 +5212,17 @@ async function init() {
     return;
   }
   renderLobby();
-  syncPresence();
+  let replayParam = null;
+  try { replayParam = new URLSearchParams(location.search).get('replay'); } catch (e) {}
+  if (!replayParam) syncPresence();
 
-  const resumed = await tryResume();
-  if (!resumed) resetStageView('选择角色后入座，天黑请闭眼。');
+  if (replayParam) {
+    const ok = await startReplay(replayParam, { autoplay: false });
+    if (!ok) history.replaceState(null, '', location.pathname + (XR_PREVIEW ? '?xrpreview=1' : ''));
+  } else {
+    const resumed = await tryResume();
+    if (!resumed) resetStageView('选择角色后入座，天黑请闭眼。');
+  }
   renderServices();
   updateSoundBtn();
   await refreshHealth();

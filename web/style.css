@@ -2240,3 +2240,116 @@ img { display: block; }
   .chat-send { height: 34px; padding: 0 13px; font-size: 11px; }
   .chat-tip { display: none; }
 }
+
+/* ============================================================
+   历史回放（大厅记录列表 + 底部回放控制条 + 回放模式布局）
+   ============================================================ */
+.overlay#modal-records { z-index: 99; }
+.records-card {
+  width: min(780px, 96vw); max-height: 88vh; overflow: hidden;
+  background: linear-gradient(160deg, #171c2c 0%, #0d1019 75%); color: var(--text);
+  border: 1px solid var(--line); border-radius: 22px; padding: 20px;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.records-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.records-head h2 { margin: 0; font-family: var(--serif); font-size: 21px; color: var(--gold-soft); letter-spacing: 0.08em; }
+.records-sub { margin-top: 4px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.records-head-actions { display: flex; gap: 6px; flex: none; }
+.records-head-actions .ghost-btn { padding: 6px 14px; font-size: 12.5px; }
+.records-list {
+  flex: 1; min-height: 120px; overflow: auto; scrollbar-width: thin;
+  display: flex; flex-direction: column; gap: 8px; padding: 2px;
+}
+.records-list .log-empty { color: var(--muted); padding: 34px 0; text-align: center; line-height: 1.8; }
+.records-empty-sub { font-size: 12px; color: #7f8798; }
+.record-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.record-item:hover { background: rgba(232, 185, 106, 0.08); border-color: var(--gold-dim); }
+.rec-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rec-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 14px; font-weight: 800; line-height: 1.4; color: #f0ede4; }
+.rec-side { font-size: 11px; padding: 1px 8px; border-radius: 999px; color: #fff; font-weight: 700; }
+.rec-side.wolf { background: #b93b27; }
+.rec-side.good { background: #2a8a63; }
+.rec-ui-tag { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; color: var(--gold-soft); border: 1px solid var(--gold-dim); background: rgba(232, 185, 106, 0.1); font-weight: 600; }
+.rec-meta { font-size: 12px; line-height: 1.5; color: #b3bccd; overflow-wrap: anywhere; }
+.rec-sub { font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.rec-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.records-card .rec-play {
+  height: 30px; padding: 0 13px; border-radius: 999px;
+  background: linear-gradient(135deg, #f5d494 0%, #e2af5c 55%, #c98f3d 100%); color: #201708;
+  font-size: 12px; font-weight: 800; border: none; display: inline-flex; align-items: center;
+}
+.records-card .rec-play:hover { filter: brightness(1.06); }
+.records-card .rec-dl {
+  height: 30px; padding: 0 11px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07); color: var(--gold-soft); font-size: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12); text-decoration: none;
+  display: inline-flex; align-items: center;
+}
+.records-card .rec-dl:hover { background: rgba(232, 185, 106, 0.14); }
+
+.replay-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 95;
+  display: flex; flex-direction: column; gap: 7px;
+  padding: 10px clamp(10px, 2.2vw, 24px) 10px;
+  color: #fff; border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(180deg, rgba(10, 13, 19, 0.84) 0%, rgba(10, 13, 19, 0.97) 40%, #080b12 100%);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.4);
+}
+.rb-info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; font-size: 12.5px; line-height: 1.4; }
+.rb-badge {
+  flex: none; padding: 2px 9px; border-radius: 999px;
+  background: rgba(232, 185, 106, 0.92); color: #201708;
+  font-size: 11.5px; font-weight: 800; letter-spacing: 0.02em;
+}
+.rb-title { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255, 255, 255, 0.84); }
+.rb-progress-text { flex: none; max-width: 100%; color: #fff; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.rbtn {
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px; cursor: pointer;
+  background: rgba(26, 32, 42, 0.9); color: #e8ecf4;
+  height: 32px; padding: 0 12px; font-size: 12.5px; font-weight: 600;
+  transition: background 0.15s, border-color 0.15s;
+}
+.rbtn:hover:not(:disabled) { background: rgba(42, 50, 64, 0.95); border-color: var(--gold-dim); }
+.rbtn:disabled { opacity: 0.35; cursor: not-allowed; }
+.rbtn.primary { background: linear-gradient(135deg, #f5d494 0%, #e2af5c 55%, #c98f3d 100%); border-color: transparent; color: #201708; font-weight: 800; }
+.rb-progress { display: flex; align-items: center; }
+.rb-progress input[type="range"] { width: 100%; height: 22px; margin: 0; cursor: pointer; accent-color: var(--gold); }
+.replay-start-hint {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 55;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 16px 24px; border-radius: 16px; text-align: center; color: #fff;
+  background: rgba(14, 18, 25, 0.92); border: 1px solid var(--gold-dim);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  pointer-events: none; font-size: 13px; line-height: 1.5;
+}
+.replay-start-hint b { font-size: 16px; color: var(--gold-soft); }
+.replay-start-hint span { font-size: 12.5px; color: var(--muted); }
+
+/* 回放模式：隐藏所有实时操作入口，给底部控制条让位 */
+.replay-mode .dock-wrap { display: none !important; }
+.replay-mode #btn-explode { display: none !important; }
+.replay-mode .game-left { padding-bottom: 118px; }
+.replay-mode .overlay#overlay-end { padding-bottom: 128px; }
+.replay-mode .end-card { max-height: calc(94vh - 118px); }
+.replay-mode .stage-face-hint { display: none !important; }
+.vip-replay-note { font-size: 12px; line-height: 1.5; color: var(--muted); padding: 2px 2px 0; text-align: left; }
+
+@media (max-width: 760px) {
+  .records-card { padding: 16px; border-radius: 18px; }
+  .record-item { flex-direction: column; align-items: stretch; gap: 8px; }
+  .rec-actions { justify-content: flex-end; }
+  .replay-bar { gap: 6px; padding-top: 8px; }
+  .rb-info { font-size: 11.5px; gap: 5px; }
+  .rb-progress-text { white-space: normal; }
+  .rb-controls { gap: 4px; }
+  .rb-controls .rbtn { height: 30px; padding: 0 8px; font-size: 11.5px; }
+  .replay-mode .game-left { padding-bottom: 136px; }
+  .replay-mode .overlay#overlay-end { padding-bottom: 146px; }
+  .replay-mode .end-card { max-height: calc(94vh - 136px); }
+}

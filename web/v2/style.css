@@ -1159,3 +1159,5 @@ p, h1, h2, h3 { margin: 0; }
 }
 
 .vip-replay-note { font-size: 12px; line-height: 1.5; color: #656c76; padding: 2px 2px 0; }
+
+.rec-ui-tag { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; color: #8a6320; border: 1px solid #e6cf9e; background: #fbf3e2; font-weight: 700; }
