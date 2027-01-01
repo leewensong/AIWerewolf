@@ -189,10 +189,12 @@ await page.waitForSelector('#char-grid .char-card', { timeout: 15000 });
 await sleep(600);
 
 const cardCount = await page.locator('#char-grid .char-card').count();
+const selected0 = await page.locator('.char-card.selected').count();
 const startDisabled0 = await page.locator('#btn-start').isDisabled();
 await shot('00-lobby.png');
 if (cardCount !== 12) throw new Error(`期望 12 张角色卡，实际 ${cardCount}`);
-if (!startDisabled0) throw new Error('未选择角色时开始按钮应禁用');
+if (selected0 !== 1) throw new Error(`画廊大厅默认应选中 1 位角色，实际 ${selected0}`);
+if (startDisabled0) throw new Error('默认选中角色后开始按钮应可用');
 
 // 选择角色
 await page.locator('.char-card[data-id="linzhixia"]').click();

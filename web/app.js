@@ -565,6 +565,151 @@ function skipCurrent() {
 }
 
 // ------------------------------ 大厅 ------------------------------
+// ---- 画廊选角大厅辅助（经典 v1 / WebXR 共用） ----
+function centerGalleryCard(viewport, target, smooth = true) {
+  if (!viewport) return;
+  const card = typeof target === 'string' ? viewport.querySelector(target) : target;
+  if (!card) return;
+  const vr = viewport.getBoundingClientRect();
+  const cr = card.getBoundingClientRect();
+  if (!vr.width) return;
+  const left = Math.max(0, Math.round(viewport.scrollLeft + (cr.left - vr.left) - (vr.width - cr.width) / 2));
+  if (Math.abs(viewport.scrollLeft - left) > 1) {
+    try { viewport.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' }); }
+    catch (e) { viewport.scrollLeft = left; }
+  }
+}
+
+function stepLobbyGallery(kind, delta) {
+  if (!meta) return;
+  if (kind === 'char') {
+    const chars = meta.characters || [];
+    if (!chars.length) return;
+    const idx = Math.max(0, chars.findIndex((x) => x.id === selectedAvatar));
+    selectAvatar(chars[(idx + delta + chars.length) % chars.length].id);
+  } else {
+    const boards = (meta.boards && meta.boards.length) ? meta.boards : [meta.board];
+    if (!boards.length) return;
+    const idx = Math.max(0, boards.findIndex((x) => x.id === selectedBoard));
+    selectBoard(boards[(idx + delta + boards.length) % boards.length].id);
+  }
+}
+
+function selectBoard(id, opts = {}) {
+  selectedBoard = id;
+  renderBoardUI();
+  if (!opts.fromScroll) centerGalleryCard($('#board-viewport'), '.board-card.selected', true);
+}
+
+function updateLobbyAdvSummary() {
+  const el = $('#lg-adv-sum');
+  if (!el) return;
+  const parts = [];
+  const llms = (meta && meta.llms) || [];
+  const cur = llms.find((x) => x.id === selectedLlm);
+  if (cur) parts.push(String(cur.name || cur.id).replace(/\s*·?\s*默认\s*$/, ''));
+  else if (selectedLlm) parts.push(selectedLlm);
+  const opts = (meta && meta.thinking_options) || [];
+  const th = opts.find((x) => x.id === selectedThinking);
+  if (cur && cur.thinking && th) parts.push(`思考 ${th.name}`);
+  const f = health && health.face;
+  if (f) parts.push(f.mode === 'lite' ? '轻量数字人' : (f.ready ? '标准数字人' : '数字人未就绪'));
+  el.textContent = parts.join(' · ');
+  el.title = el.textContent;
+}
+
+function setupGalleryScroll(viewport, track, itemSelector, onPick) {
+  if (!viewport || !track) return;
+  let scrollTimer = null;
+  let down = false, moved = false, startX = 0, startLeft = 0, suppressClick = false;
+  const pickCentered = () => {
+    const items = $$(itemSelector, track);
+    if (!items.length) return;
+    const vr = viewport.getBoundingClientRect();
+    const mid = vr.left + vr.width / 2;
+    let best = null, bestDist = Infinity;
+    items.forEach((el) => {
+      const r = el.getBoundingClientRect();
+      const d = Math.abs((r.left + r.right) / 2 - mid);
+      if (d < bestDist) { bestDist = d; best = el; }
+    });
+    if (best) { onPick(best); centerGalleryCard(viewport, best, true); }
+  };
+  viewport.addEventListener('scroll', () => {
+    if (down || suppressClick) return;
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(pickCentered, 110);
+  }, { passive: true });
+  viewport.addEventListener('scrollend', () => { if (!down && !suppressClick) pickCentered(); });
+  viewport.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' || e.button !== 0) return;
+    down = true; moved = false; startX = e.clientX; startLeft = viewport.scrollLeft;
+    viewport.classList.add('dragging');
+    try { viewport.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  viewport.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    const dx = e.clientX - startX;
+    if (Math.abs(dx) > 5) moved = true;
+    if (moved) {
+      e.preventDefault();
+      viewport.scrollLeft = startLeft - dx;
+    }
+  });
+  const finishDrag = () => {
+    if (!down) return;
+    down = false;
+    viewport.classList.remove('dragging');
+    if (moved) {
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; pickCentered(); }, 260);
+    }
+  };
+  viewport.addEventListener('pointerup', finishDrag);
+  viewport.addEventListener('pointercancel', finishDrag);
+  viewport.addEventListener('lostpointercapture', finishDrag);
+  viewport.addEventListener('click', (e) => {
+    if (suppressClick) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  viewport.addEventListener('dragstart', (e) => e.preventDefault());
+  viewport.addEventListener('wheel', (e) => {
+    if (!viewport.scrollWidth || viewport.scrollWidth <= viewport.clientWidth + 2) return;
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!delta) return;
+    e.preventDefault();
+    viewport.scrollBy({ left: delta, behavior: 'auto' });
+  }, { passive: false });
+}
+
+function bindLobbyGalleries() {
+  const charVp = $('#char-viewport'), charTrack = $('#char-grid');
+  const boardVp = $('#board-viewport'), boardTrack = $('#board-row');
+  setupGalleryScroll(charVp, charTrack, '.char-card', (card) => {
+    if (card && card.dataset.id && card.dataset.id !== selectedAvatar) selectAvatar(card.dataset.id, { snap: false });
+  });
+  setupGalleryScroll(boardVp, boardTrack, '.board-card', (card) => {
+    if (card && card.dataset.board && card.dataset.board !== selectedBoard) selectBoard(card.dataset.board, { fromScroll: true });
+  });
+  const bindStep = (id, kind, delta) => {
+    const btn = $(id);
+    if (btn) btn.addEventListener('click', () => stepLobbyGallery(kind, delta));
+  };
+  bindStep('#char-prev', 'char', -1);
+  bindStep('#char-next', 'char', 1);
+  bindStep('#board-prev', 'board', -1);
+  bindStep('#board-next', 'board', 1);
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const lobby = $('#screen-lobby');
+      if (lobby && !lobby.classList.contains('active')) return;
+      centerGalleryCard(charVp, '.char-card.selected', false);
+      centerGalleryCard(boardVp, '.board-card.selected', false);
+    }, 160);
+  });
+}
+
 function renderLobby() {
   const grid = $('#char-grid');
   grid.innerHTML = '';
@@ -573,6 +718,10 @@ function renderLobby() {
     btn.type = 'button';
     btn.className = 'char-card';
     btn.dataset.id = c.id;
+    btn.title = `${c.name} · ${c.age}岁 · ${c.job}`;
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', 'false');
+    btn.setAttribute('aria-label', `${c.name}，${c.age}岁，${c.job}`);
     btn.innerHTML = `
       <div class="char-thumb">
         <img src="${c.thumb}" alt="${escapeHtml(c.name)}" loading="lazy">
@@ -588,7 +737,7 @@ function renderLobby() {
     btn.addEventListener('click', () => selectAvatar(c.id));
     grid.appendChild(btn);
   });
-  // 版型选择
+  // 版型画廊
   const boards = (meta.boards && meta.boards.length) ? meta.boards : [meta.board];
   selectedBoard = meta.default_board || (boards[0] && boards[0].id) || null;
   const row = $('#board-row');
@@ -598,16 +747,26 @@ function renderLobby() {
     btn.type = 'button';
     btn.className = 'board-card';
     btn.dataset.board = b.id;
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', 'false');
+    btn.setAttribute('aria-label', b.name);
     const roles = (b.seats || []).map((x) => `${escapeHtml(x.name)}×${x.count}`).join(' · ');
     btn.innerHTML = `
       <div class="board-name">${escapeHtml(b.name)}</div>
       <div class="board-sub">${escapeHtml(b.subtitle || '')}</div>
       <div class="board-roles">${roles}</div>`;
-    btn.addEventListener('click', () => { selectedBoard = b.id; renderBoardUI(); });
+    btn.addEventListener('click', () => selectBoard(b.id));
     row.appendChild(btn);
   });
   renderBoardUI();
   renderLlmRow();
+  const first = meta.characters[0];
+  if (first) selectAvatar(first.id, { snap: false });
+  else updateStartBtn();
+  requestAnimationFrame(() => {
+    centerGalleryCard($('#char-viewport'), '.char-card.selected', false);
+    centerGalleryCard($('#board-viewport'), '.board-card.selected', false);
+  });
 }
 
 function renderLlmRow() {
@@ -638,6 +797,7 @@ function renderLlmUI() {
   const lc = $('#llm-count');
   if (lc && meta && meta.ai_mode === 'stub') lc.textContent = '当前为启发式测试模式（未接大模型）';
   renderThinkRow();
+  updateLobbyAdvSummary();
 }
 
 function renderThinkRow() {
@@ -645,7 +805,7 @@ function renderThinkRow() {
   if (!row) return;
   const cur = ((meta && meta.llms) || []).find((x) => x.id === selectedLlm);
   const opts = (meta && meta.thinking_options) || [];
-  if (!cur || !cur.thinking || !opts.length) { row.hidden = true; row.innerHTML = ''; return; }
+  if (!cur || !cur.thinking || !opts.length) { row.hidden = true; row.innerHTML = ''; updateLobbyAdvSummary(); return; }
   row.hidden = false;
   const def = meta.default_thinking || 'high';
   row.innerHTML = `<span class="think-label">思考强度</span>` + opts.map((o) => `
@@ -655,6 +815,7 @@ function renderThinkRow() {
   $$('.think-pill', row).forEach((b) => b.addEventListener('click', () => {
     selectedThinking = b.dataset.think;
     renderThinkRow();
+    updateLobbyAdvSummary();
   }));
 }
 
@@ -667,11 +828,21 @@ function currentBoard() {
 function renderBoardUI() {
   const b = currentBoard();
   if (!b) return;
-  $$('.board-card').forEach((el) => el.classList.toggle('selected', el.dataset.board === b.id));
+  $$('.board-card').forEach((el) => {
+    const on = el.dataset.board === b.id;
+    el.classList.toggle('selected', on);
+    el.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const boards = (meta.boards && meta.boards.length) ? meta.boards : [meta.board];
+  const bIdx = Math.max(0, boards.findIndex((x) => x.id === b.id));
+  const bCounter = $('#board-counter');
+  if (bCounter) bCounter.textContent = `${String(bIdx + 1).padStart(2, '0')} / ${String(boards.length).padStart(2, '0')}`;
+  const bCount = $('#board-count');
+  if (bCount) bCount.textContent = `左右滑动 · ${boards.length} 个版型`;
   const eyebrow = $('#lobby-eyebrow');
   if (eyebrow) eyebrow.textContent = b.eyebrow || b.name || '';
   const blurb = $('#lobby-blurb');
-  if (blurb) blurb.textContent = `选一个属于你的形象入座。其余 ${b.players - 1} 个席位由系统从剩余角色中均衡抽取 AI 玩家——他们会用自己的性格、声线和实时口型，与你试探、辩论、投票。`;
+  if (blurb) blurb.textContent = `其余 ${b.players - 1} 个席位由 AI 玩家自动补位，选好人物即可入座。`;
   const chips = $('#lobby-chips');
   if (chips) chips.innerHTML = (b.chips || []).map((c) => `<span class="chip">${escapeHtml(c)}</span>`).join('');
   const sub = $('#lobby-sub');
@@ -680,7 +851,8 @@ function renderBoardUI() {
   if (rulesTitle) rulesTitle.textContent = `${b.name} 规则`;
   const rulesText = $('#rules-text');
   if (rulesText) rulesText.textContent = b.rules_text || meta.rules_md || '';
-  $('#lobby-count').textContent = `${meta.characters.length} 位角色 · 你选 1 位，AI 从其余角色中抽 ${b.players - 1} 位`;
+  const cCount = $('#lobby-count');
+  if (cCount) cCount.textContent = `左右滑动选人 · ${meta.characters.length} 位`;
   updateStartBtn();
 }
 
@@ -694,17 +866,32 @@ function updateStartBtn() {
   else btn.textContent = '入座开局';
 }
 
-function selectAvatar(id) {
+function selectAvatar(id, opts = {}) {
   selectedAvatar = id;
-  $$('.char-card').forEach((el) => el.classList.toggle('selected', el.dataset.id === id));
-  const c = meta.characters.find((x) => x.id === id);
+  const chars = (meta && meta.characters) || [];
+  const idx = chars.findIndex((x) => x.id === id);
+  $$('.char-card').forEach((el) => {
+    const on = el.dataset.id === id;
+    el.classList.toggle('selected', on);
+    el.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const c = chars.find((x) => x.id === id);
   const preview = $('#picked-preview');
   if (c) {
-    preview.innerHTML = `<div class="picked-preview">
-      <img src="${c.thumb}" alt="">
-      <div><div class="pp-name">${escapeHtml(c.name)}</div>
-      <div class="pp-sub">${c.age}岁 · ${escapeHtml(c.job)} · ${escapeHtml(c.tagline)}</div></div></div>`;
+    if (preview) {
+      preview.innerHTML = `<div class="picked-preview">
+        <img src="${c.thumb}" alt="">
+        <div><div class="pp-name">${escapeHtml(c.name)}</div>
+        <div class="pp-sub">${c.age}岁 · ${escapeHtml(c.job)} · ${escapeHtml(c.tagline)}</div></div></div>`;
+    }
+    const nameEl = $('#char-name');
+    if (nameEl) nameEl.textContent = c.name;
+    const metaEl = $('#char-meta');
+    if (metaEl) metaEl.textContent = `${c.age}岁 · ${escapeHtml(c.job)} · ${escapeHtml(c.tagline)}`;
   }
+  const counter = $('#char-counter');
+  if (counter && idx >= 0) counter.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(chars.length).padStart(2, '0')}`;
+  if (opts.snap !== false) centerGalleryCard($('#char-viewport'), '.char-card.selected', true);
   updateStartBtn();
   syncPresence();
 }
@@ -732,6 +919,7 @@ function renderServices() {
       语音识别<b>${asrTxt}</b></div>
     <div class="svc"><span class="dot ${f.ready ? 'ok' : (f.alive ? 'wait' : 'bad')}"></span>
       ${fLite ? '轻量数字人' : 'RealFaceXG'}<b>${f.ready ? (fLite ? '浏览器渲染' : '数字人 · 就绪') : (f.alive ? '加载中…' : '未启动')}</b></div>`;
+  updateLobbyAdvSummary();
 }
 
 async function refreshHealth() {
@@ -2611,6 +2799,7 @@ function closeRules() { $('#modal-rules').hidden = true; }
 async function init() {
   // 绑定静态事件
   syncVolumeUI();
+  bindLobbyGalleries();
   $('#btn-start').addEventListener('click', startGame);
   $('#btn-rules-lobby').addEventListener('click', openRules);
   $('#btn-rules').addEventListener('click', openRules);

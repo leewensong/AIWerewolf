@@ -12,51 +12,90 @@
   <!-- ============================== 选角大厅 ============================== -->
   <section id="screen-lobby" class="screen active">
     <div class="lobby-bg"></div>
-    <div class="lobby-inner">
+    <div class="lobby-shell">
       <header class="lobby-head">
         <div class="brand-mark">狼</div>
         <div class="lobby-title">
           <h1>AI 狼人杀</h1>
           <p id="lobby-sub">1 名玩家 + AI 玩家 · RealFaceXG 实时数字人 · 多版型可选</p>
         </div>
-        <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
-          <a class="ghost-btn" href="v2/" style="display:inline-flex;align-items:center;text-decoration:none;margin-left:0">✨ 新版 UI</a>
-          <button class="ghost-btn" id="btn-rules-lobby" style="margin-left:0">规则说明</button>
+        <div class="lobby-head-actions">
+          <a class="ghost-btn" href="xr/">🥽 XR 沉浸版</a>
+          <a class="ghost-btn" href="v2/">✨ 新版 UI</a>
+          <button class="ghost-btn" id="btn-rules-lobby" type="button">规则说明</button>
         </div>
       </header>
 
-      <div class="lobby-banner">
-        <div class="banner-left">
-          <p class="eyebrow" id="lobby-eyebrow">9 人局 · 三神三狼三民</p>
-          <p class="banner-text" id="lobby-blurb">选一个属于你的形象入座。其余席位由系统从剩余角色中均衡抽取 AI 玩家——他们会用自己的性格、声线和实时口型，与你试探、辩论、投票。</p>
-          <div class="chip-row" id="lobby-chips"></div>
-        </div>
-        <div class="services" id="lobby-services"></div>
-      </div>
+      <main class="lobby-gallery" id="lobby-panel">
+        <section class="lg-char" aria-label="选择人物">
+          <div class="lg-bar">
+            <div class="lg-bar-title">
+              <span class="lg-kicker">选择人物</span>
+              <span class="lg-hint" id="lobby-count">左右滑动选人</span>
+            </div>
+            <div class="lg-pos">
+              <button type="button" class="lg-arrow" id="char-prev" aria-label="上一位人物">‹</button>
+              <span class="lg-counter" id="char-counter">01 / 12</span>
+              <button type="button" class="lg-arrow" id="char-next" aria-label="下一位人物">›</button>
+            </div>
+          </div>
+          <div class="lg-viewport lg-char-viewport" id="char-viewport" tabindex="0" aria-label="人物画廊，可左右滑动">
+            <div class="char-grid lg-track" id="char-grid" role="listbox" aria-label="选择你的形象"></div>
+          </div>
+          <div class="lg-char-caption" id="char-caption">
+            <div class="lg-name" id="char-name">—</div>
+            <div class="lg-meta" id="char-meta">左右滑动或点击两侧人物切换</div>
+          </div>
+        </section>
 
-      <div class="grid-head board-head">
-        <h2>选择版型</h2>
-        <span id="board-count">支持 9 / 10 / 12 人局，未来持续扩展</span>
-      </div>
-      <div class="board-row" id="board-row"></div>
+        <aside class="lg-panel">
+          <div class="lg-panel-scroll">
+            <section class="lg-board" aria-label="选择版型">
+              <div class="lg-bar">
+                <div class="lg-bar-title">
+                  <span class="lg-kicker">选择版型</span>
+                  <span class="lg-hint" id="board-count">左右滑动 · 10 个版型</span>
+                </div>
+                <div class="lg-pos">
+                  <button type="button" class="lg-arrow" id="board-prev" aria-label="上一个版型">‹</button>
+                  <span class="lg-counter" id="board-counter">01 / 10</span>
+                  <button type="button" class="lg-arrow" id="board-next" aria-label="下一个版型">›</button>
+                </div>
+              </div>
+              <div class="lg-viewport lg-board-viewport" id="board-viewport" tabindex="0" aria-label="版型画廊，可左右滑动">
+                <div class="board-row lg-track" id="board-row" role="listbox" aria-label="选择版型"></div>
+              </div>
+              <div class="lg-board-info">
+                <p class="eyebrow" id="lobby-eyebrow">9 人局 · 三神三狼三民</p>
+                <div class="chip-row" id="lobby-chips"></div>
+                <p class="lg-blurb" id="lobby-blurb"></p>
+              </div>
+            </section>
 
-      <div class="grid-head">
-        <h2>选择 AI 引擎</h2>
-        <span id="llm-count">AI 玩家的“大脑”，仅影响本局</span>
-      </div>
-      <div class="llm-row" id="llm-row"></div>
-      <div class="think-row" id="think-row" hidden></div>
+            <details class="lg-adv" id="lg-adv">
+              <summary>
+                <span class="lg-kicker">高级设置</span>
+                <span class="lg-adv-sum" id="lg-adv-sum"></span>
+                <span class="lg-adv-chev" aria-hidden="true">⌄</span>
+              </summary>
+              <div class="lg-adv-body">
+                <div class="lg-adv-head"><span>AI 引擎</span><span id="llm-count">AI 玩家的“大脑”，仅影响本局</span></div>
+                <div class="llm-row" id="llm-row"></div>
+                <div class="think-row" id="think-row" hidden></div>
+                <div class="lg-adv-head"><span>服务状态</span><span>本机实时状态</span></div>
+                <div class="services" id="lobby-services"></div>
+              </div>
+            </details>
+          </div>
 
-      <div class="grid-head">
-        <h2>选择你的形象</h2>
-        <span id="lobby-count">12 位角色</span>
-      </div>
-      <div class="char-grid" id="char-grid"></div>
+          <div class="lg-start">
+            <div class="picked lg-sr" id="picked-preview" aria-live="polite"></div>
+            <button class="primary-btn lg-cta" id="btn-start" type="button" disabled>入座开局</button>
+          </div>
+          <p class="lg-note">1 名玩家 · 其余席位由 AI 玩家补位</p>
+        </aside>
+      </main>
     </div>
-    <footer class="lobby-footer">
-      <div class="picked" id="picked-preview"><span class="picked-empty">尚未选择角色</span></div>
-      <button class="primary-btn" id="btn-start" disabled>入座开局</button>
-    </footer>
   </section>
 
   <!-- ============================== 牌桌 ============================== -->

@@ -83,7 +83,7 @@ popup.on('console', (m) => { if (m.type() === 'error') report.consoleErrors.push
 
 await popup.waitForLoadState('domcontentloaded');
 await popup.waitForSelector('#char-grid .char-card', { timeout: 20000 });
-await popup.waitForSelector('.llm-card', { timeout: 15000 });
+await popup.waitForSelector('.llm-card', { state: 'attached', timeout: 15000 });
 await sleep(600);
 
 report.wolf.llmCards = await popup.locator('.llm-card').evaluateAll((els) => els.map((e) => ({
@@ -100,7 +100,11 @@ report.wolf.checks = {
   descMaxOk: /思考强度 Max/.test(ds.sub || ''),
   modelOk: (ds.model || '') === EXPECT_MODEL,
 };
+await popup.click('#lg-adv summary').catch(() => {});
+await sleep(200);
 await popup.screenshot({ path: `${OUT}/01-ds-lobby.png` });
+await popup.click('#lg-adv summary').catch(() => {});
+await sleep(150);
 
 // 选版型（默认 9 人局）→ 选角 → 开局
 if (BOARD) { await popup.locator(`.board-card[data-board="${BOARD}"]`).click(); await sleep(150); }
