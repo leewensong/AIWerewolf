@@ -1682,6 +1682,7 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
 
 
 def main():
+    global DATA_DIR, SESSIONS_DIR
     parser = argparse.ArgumentParser(description="AI 狼人杀服务")
     parser.add_argument("--host", default=os.environ.get("WEREWOLF_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("WEREWOLF_PORT", "8090")))
@@ -1699,6 +1700,12 @@ def main():
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     stub = args.stub or os.environ.get("WEREWOLF_AI", "llm") == "stub"
+    # 测试用 stub 服务默认隔离到 data/_stub_test，绝不向生产 data/records 写入模板测试局；
+    # 需要指定目录的 E2E 仍可通过 WEREWOLF_DATA_DIR 覆盖。
+    if stub and not os.environ.get("WEREWOLF_DATA_DIR"):
+        DATA_DIR = ROOT / "data" / "_stub_test"
+        SESSIONS_DIR = DATA_DIR / "sessions"
+        SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
     llm_client = None if stub else LLMClient.for_engine(DEFAULT_ENGINE)
     tts_enabled = not args.no_tts and os.environ.get("WEREWOLF_TTS", "1") != "0"
     face_mode = args.face_mode or os.environ.get("WEREWOLF_FACE_MODE", "lite")
@@ -1724,12 +1731,12 @@ def main():
                 probe.close()
                 sock_path.unlink(missing_ok=True)
         print(f"AI 狼人杀服务（Unix socket）：{sock_path}  (ai={'stub' if stub else llm_client.model}, "
-              f"tts={'on' if tts_enabled else 'off'}, face={face_mode})", flush=True)
+              f"tts={'on' if tts_enabled else 'off'}, face={face_mode}, data={DATA_DIR})", flush=True)
         # Unix socket 上不能设置 SO_KEEPALIVE（aiohttp 默认会设，每次连接报 Errno 22），关掉
         web.run_app(app, path=str(sock_path), print=None, handle_signals=True, tcp_keepalive=False)
         return
     print(f"AI 狼人杀服务： http://{args.host}:{args.port}  (ai={'stub' if stub else llm_client.model}, "
-          f"tts={'on' if tts_enabled else 'off'}, face={face_mode})", flush=True)
+          f"tts={'on' if tts_enabled else 'off'}, face={face_mode}, data={DATA_DIR})", flush=True)
     web.run_app(app, host=args.host, port=args.port, print=None, handle_signals=True)
 
 
