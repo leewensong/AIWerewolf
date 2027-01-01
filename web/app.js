@@ -1504,6 +1504,21 @@ function applySnapshot(snap) {
   syncSeatsFromState();
 }
 
+function queuedSliceCount() {
+  let n = 0;
+  for (const it of queue) if (it && it.__wwSnapshot) n += 1;
+  return n;
+}
+
+// 最多预取到“当前播放中的一片 + 前面 1 片（约 1 位 AI 发言/行动）”，绝不连续往后推演：
+// 真 AI 对局里一片就是一次发言/行动/投票波，预取两片以上就会让服务器进度远远跑在语音前面。
+function maybePumpAdvance() {
+  if (pumping || exploding || serverBusy || !sid || !state) return;
+  if (state.finished || need || !moreSlice) return;
+  if (queuedSliceCount() >= 2) return;
+  pumpAdvance();
+}
+
 function applyResponse(res) {
   if (!res) return;
   if ('busy' in res) serverBusy = !!res.busy;
@@ -1526,53 +1541,50 @@ function applyResponse(res) {
   }
   const events = ingestEvents(res.events);
   const items = events.slice();
-  if (!bootstrapped) {
-    const snap = makeSnapshot(res);
-    if (snap) items.push(snap);   // 状态屏障：排在本片事件之后
-  }
+  const snap = makeSnapshot(res);
+  if (snap) items.push(snap);   // 状态屏障：排在本片事件之后；同时让队列能数清“当前片 + 预取片”
   if (items.length) {
     enqueue(items, afterQueueDrain);
   } else if (!processing) {
     afterQueueDrain();
   }
-  // 后端还有后续切片：立刻预取下一片（与当前事件的语音播放并行，播完无缝衔接）
-  if (moreSlice && !need && state && !state.finished) pumpAdvance();
+  maybePumpAdvance();
 }
 
-// 切片推进泵：循环 POST /advance，每次只取一片（≤1 批 LLM），事件到手就入队播放。
-// 同一时刻只允许一个泵在跑（pumping）；不阻塞播放队列（边生成边播）。
+// 切片推进泵：每次只请求一片（≤1 批 LLM），事件到手后先排队播放；
+// 下一片只在本片开始播放后预取（最多提前 1 片），不会连续把后面几天都推完。
 async function pumpAdvance() {
-  if (pumping || exploding || !sid || !state) return;
+  if (pumping || exploding || serverBusy || !sid || !state) return;
   if (state.finished || need || !moreSlice) return;
   const myEpoch = playEpoch;
   const mySid = sid;
   pumping = true;
   try {
-    while (moreSlice && !need && state && !state.finished && sid === mySid && playEpoch === myEpoch) {
-      const r = await api('POST', `api/game/${sid}/advance`, {});
-      // 已被自爆打断 / 换局：这一片（属于被终止的白天）的返回直接作废，不再播放
-      if (sid !== mySid || playEpoch !== myEpoch) break;
-      if (!r.ok || !r.data || r.data.error) {
-        // 网络抖动 / 代理超时：后端可能仍在推演，交给轮询恢复（期间新事件可用 ?since 补发）
-        toast((r.data && r.data.error) || '推进失败，正在重试…', true);
-        serverBusy = true;
-        startPolling(1500);
-        break;
-      }
-      const d = r.data;
-      if (d.busy) {           // 别的请求（另一标签页 / 旧页面）正在推进：轮询等它的结果
-        serverBusy = true;
-        startPolling();
-        break;
-      }
-      serverBusy = false;
-      moreSlice = false;
-      applyResponse(d);       // 设 state/need/moreSlice，事件入队播放；内部再调 pumpAdvance 会被 pumping 挡回
+    const r = await api('POST', `api/game/${sid}/advance`, {});
+    // 已被自爆打断 / 换局：这一片（属于被终止的白天）的返回直接作废，不再播放
+    if (sid !== mySid || playEpoch !== myEpoch) return;
+    if (!r.ok || !r.data || r.data.error) {
+      // 网络抖动 / 代理超时：后端可能仍在推演，交给轮询恢复（期间新事件可用 ?since 补发）
+      toast((r.data && r.data.error) || '推进失败，正在重试…', true);
+      serverBusy = true;
+      startPolling(1500);
+      return;
     }
+    const d = r.data;
+    if (d.busy) {           // 别的请求（另一标签页 / 旧页面）正在推进：轮询等它的结果
+      serverBusy = true;
+      startPolling();
+      return;
+    }
+    serverBusy = false;
+    moreSlice = false;
+    applyResponse(d);       // 事件 + 状态屏障入队；下一次预取在快照应用/队列处理时触发
   } finally {
     pumping = false;
-    // 自爆打断：在途切片作废后若当前局势仍需推进（例如自爆响应先到、旧切片返回后到），在这里补泵一次
-    if (sid === mySid && playEpoch !== myEpoch && !exploding && state && !state.finished && !need && moreSlice) {
+    if (sid === mySid && playEpoch === myEpoch) {
+      maybePumpAdvance();
+    } else if (sid === mySid && playEpoch !== myEpoch && !exploding && state && !state.finished && !need && moreSlice) {
+      // 自爆打断：在途切片作废后若当前局势仍需推进（例如自爆响应先到、旧切片返回后到），在这里补泵一次
       pumpAdvance();
     }
   }
@@ -1641,6 +1653,7 @@ async function processQueue() {
     const ev = queue.shift();
     if (ev && ev.__wwSnapshot) {
       try { applySnapshot(ev); } catch (e) { console.error('[snapshot]', e); }
+      maybePumpAdvance();     // 本片播完、下一片即将开播：此时才预取再下一片（保持最多提前 1 片）
       continue;
     }
     setDockBusy(eventBusyLabel(ev), true);
@@ -1684,12 +1697,12 @@ async function afterQueueDrain() {
     return;
   }
   if (moreSlice) {
-    pumpAdvance();
+    maybePumpAdvance();
     return;
   }
   // 兜底（恢复对局 / 旧状态没带 more 标记）：没轮到人类也没结束 → 主动拉一片推进
   moreSlice = true;
-  pumpAdvance();
+  maybePumpAdvance();
 }
 
 // ------------------------------ 事件播放 ------------------------------

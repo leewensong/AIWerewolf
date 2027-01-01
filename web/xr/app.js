@@ -79,6 +79,7 @@ let toastTimer = null;
 let submitting = false;
 let serverBusy = false;
 let pollTimer = 0;
+let pollGen = 0;
 let dockWaitTimer = 0;
 let lastEvId = 0;
 let moreSlice = false;
@@ -2138,107 +2139,142 @@ function ingestEvents(events) {
   return evs;
 }
 
+function makeSnapshot(res) {
+  if (!res || !res.state) return null;
+  return { __wwSnapshot: true, state: res.state, hasNeed: 'need' in res, need: res.need || null };
+}
+
+// 应用一份状态快照。快照排在本片事件之后作为“屏障”：
+// 语音/死亡/投票事件播完前，3D 牌桌的存活态、阶段与身份卡绝不提前跳到切片末尾的状态。
+function applySnapshot(snap) {
+  if (!snap || !snap.state) return;
+  state = snap.state;
+  syncSeerChecksFromState();
+  if (snap.hasNeed) need = snap.need || null;
+  if (!seatsBuilt) {
+    seatsBuilt = true;
+    if (scene) scene.setMeta({ characters: meta.characters });
+  }
+  renderHud();
+  renderMeCard();
+  syncSceneState();
+}
+
+function queuedSliceCount() {
+  let n = 0;
+  for (const it of queue) if (it && it.__wwSnapshot) n += 1;
+  return n;
+}
+
+// 最多预取到“当前播放中的一片 + 前面 1 片（约 1 位 AI 发言/行动）”，绝不连续往后推演，
+// 否则服务器会把后面一两天都跑完，3D 牌桌上的死亡与语音/事件播放完全脱节。
+function maybePumpAdvance() {
+  if (pumping || exploding || serverBusy || !sid || !state) return;
+  if (state.finished || need || !moreSlice) return;
+  if (queuedSliceCount() >= 2) return;
+  pumpAdvance();
+}
+
 function applyResponse(res) {
   if (!res) return;
-  if (res.state) {
-    state = res.state;
-    syncSeerChecksFromState();
-    if ('need' in res) need = res.need || null;
-    if (!seatsBuilt) {
-      seatsBuilt = true;
-      scene.setMeta({ characters: meta.characters });
-      scene.setState(state);
-    } else {
-      scene.setState(state);
-    }
-    litePool.setWanted(state.seats ? state.seats.map((p) => p.char) : []);
-    renderHud();
-    renderMeCard();
-    scene.setInteraction({ ui, voteChips });
-  }
   if ('busy' in res) serverBusy = !!res.busy;
   if ('more' in res) moreSlice = !!res.more;
+  // 首次开局：立即用初始快照建桌（此时尚无后续剧情）；其余状态一律走队列屏障。
+  let bootstrapped = false;
+  if (res.state && !state) {
+    applySnapshot(makeSnapshot(res));
+    bootstrapped = true;
+  }
   if (serverBusy) {
+    if (!bootstrapped) {
+      const snap = makeSnapshot(res);
+      if (snap) enqueue([snap], afterQueueDrain);
+    }
     setDockBusy('AI 玩家正在思考中…', false, true);
     startPolling();
     return;
   }
   const events = ingestEvents(res.events);
-  if (events.length) {
-    enqueue(events, afterQueueDrain);
+  const items = events.slice();
+  const snap = makeSnapshot(res);
+  if (snap) items.push(snap);   // 状态屏障：排在本片事件之后；同时让队列能数清“当前片 + 预取片”
+  if (items.length) {
+    enqueue(items, afterQueueDrain);
   } else if (!processing) {
     afterQueueDrain();
   }
-  if (moreSlice && !need && state && !state.finished) pumpAdvance();
+  maybePumpAdvance();
 }
 
+// 每次只请求一片（≤1 批 LLM），下一片只在本片开始播放后预取（最多提前 1 片）。
 async function pumpAdvance() {
-  if (pumping || exploding || !sid || !state) return;
+  if (pumping || exploding || serverBusy || !sid || !state) return;
   if (state.finished || need || !moreSlice) return;
   const myEpoch = playEpoch;
   const mySid = sid;
   pumping = true;
   try {
-    while (moreSlice && !need && state && !state.finished && sid === mySid && playEpoch === myEpoch) {
-      const r = await api('POST', `api/game/${sid}/advance`, {});
-      if (sid !== mySid || playEpoch !== myEpoch) break;
-      if (!r.ok || !r.data || r.data.error) {
-        toast((r.data && r.data.error) || '推进失败，正在重试…', true);
-        serverBusy = true;
-        startPolling(1500);
-        break;
-      }
-      const d = r.data;
-      if (d.busy) {
-        serverBusy = true;
-        startPolling();
-        break;
-      }
-      serverBusy = false;
-      moreSlice = false;
-      applyResponse(d);
+    const r = await api('POST', `api/game/${sid}/advance`, {});
+    if (sid !== mySid || playEpoch !== myEpoch) return;
+    if (!r.ok || !r.data || r.data.error) {
+      toast((r.data && r.data.error) || '推进失败，正在重试…', true);
+      serverBusy = true;
+      startPolling(1500);
+      return;
     }
+    const d = r.data;
+    if (d.busy) {
+      serverBusy = true;
+      startPolling();
+      return;
+    }
+    serverBusy = false;
+    moreSlice = false;
+    applyResponse(d);
   } finally {
     pumping = false;
-    if (sid === mySid && playEpoch !== myEpoch && !exploding && state && !state.finished && !need && moreSlice) {
+    if (sid === mySid && playEpoch === myEpoch) {
+      maybePumpAdvance();
+    } else if (sid === mySid && playEpoch !== myEpoch && !exploding && state && !state.finished && !need && moreSlice) {
       pumpAdvance();
     }
   }
 }
 
 function stopPolling() {
+  pollGen += 1;
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0; }
 }
 
 function startPolling(delay = 1200) {
   stopPolling();
+  const myGen = pollGen;
+  const mySid = sid;
+  const myEpoch = playEpoch;
   const tick = async () => {
     pollTimer = 0;
-    if (!sid) return;
+    if (!sid || sid !== mySid || playEpoch !== myEpoch || myGen !== pollGen) return;
     const r = await api('GET', `api/game/${sid}/state?since=${lastEvId}`);
-    if (!r.ok || !r.data || r.data.error) { pollTimer = setTimeout(tick, 2000); return; }
+    if (sid !== mySid || playEpoch !== myEpoch || myGen !== pollGen) return;
+    if (!r.ok || !r.data || r.data.error) {
+      if (myGen === pollGen && sid === mySid && playEpoch === myEpoch) pollTimer = setTimeout(tick, 2000);
+      return;
+    }
     const d = r.data;
-    if (d.state) { state = d.state; syncSeerChecksFromState(); }
-    if ('need' in d) need = d.need || null;
-    serverBusy = !!d.busy && !state.finished;
-    syncSceneState();
-    renderHud();
-    renderMeCard();
+    // 事件 + 状态屏障一起入队：轮询到的最新状态也不能越过尚未播完的语音提前生效
     const evs = ingestEvents(d.events);
-    if (evs.length) enqueue(evs, afterQueueDrain);
-    if (serverBusy) {
+    const snap = makeSnapshot(d);
+    const items = evs.slice();
+    if (snap) items.push(snap);
+    serverBusy = !!(d.busy && !(d.state && d.state.finished));
+    if (items.length) {
+      enqueue(items, afterQueueDrain);
+    } else if (!processing) {
+      afterQueueDrain();
+    }
+    if (serverBusy && myGen === pollGen) {
       pollTimer = setTimeout(tick, 1200);
-      return;
     }
-    renderLogFromState();
-    if (state.finished) {
-      setDockIdle('本局已结束');
-      showEndOverlay();
-      return;
-    }
-    if (need) { renderNeed(need); return; }
-    moreSlice = true;
-    pumpAdvance();
   };
   pollTimer = setTimeout(tick, delay);
 }
@@ -2265,6 +2301,11 @@ async function processQueue() {
   processing = true;
   while (queue.length) {
     const ev = queue.shift();
+    if (ev && ev.__wwSnapshot) {
+      try { applySnapshot(ev); } catch (e) { console.error('[snapshot]', e); }
+      maybePumpAdvance();     // 本片播完、下一片即将开播：此时才预取再下一片（保持最多提前 1 片）
+      continue;
+    }
     setDockBusy(eventBusyLabel(ev), true);
     try {
       await handleEvent(ev);
@@ -2303,9 +2344,9 @@ async function afterQueueDrain() {
     setDockBusy('AI 玩家正在思考中…', false, true);
     return;
   }
-  if (moreSlice) { pumpAdvance(); return; }
+  if (moreSlice) { maybePumpAdvance(); return; }
   moreSlice = true;
-  pumpAdvance();
+  maybePumpAdvance();
 }
 
 // ------------------------------ 事件播放 ------------------------------
@@ -2476,6 +2517,15 @@ async function handlePrivate(ev) {
     const nm = ev.name || seatName(ev.target) || '';
     const tone = ev.wolf ? 'wolf' : 'good';
     const text = `查验结果：${ev.target}号 ${nm} 是【${ev.wolf ? '狼人' : '好人'}】`;
+    // 事件本身就是权威结果：先写回当前状态里的查验记录（与死亡事件即时改 alive 同理），
+    // 快照屏障会在本片结束后再以服务器状态覆盖，保证「查验档案」/身份卡与语音同步可见。
+    if (state && state.human) {
+      const rec = { round, target: ev.target, name: nm, wolf: !!ev.wolf };
+      const checks = Array.isArray(state.human.checks) ? state.human.checks.slice() : [];
+      const idx = checks.findIndex((c) => c.round === round && c.target === ev.target);
+      if (idx >= 0) checks[idx] = rec; else checks.push(rec);
+      state.human.checks = checks;
+    }
     syncSeerChecksFromState();
     if (!seerChecks.some((c) => c.round === round && c.target === ev.target && c.wolf === !!ev.wolf)) {
       seerChecks.push({ round, target: ev.target, name: nm, wolf: !!ev.wolf });

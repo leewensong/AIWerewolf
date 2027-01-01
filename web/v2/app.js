@@ -1411,6 +1411,21 @@ function applySnapshot(snap) {
   syncSeatsFromState();
 }
 
+function queuedSliceCount() {
+  let n = 0;
+  for (const it of queue) if (it && it.__wwSnapshot) n += 1;
+  return n;
+}
+
+// 最多预取到“当前播放中的一片 + 前面 1 片（约 1 位 AI 发言/行动）”，绝不连续往后推演，
+// 否则服务器会把后面一两天都跑完，桌面进度和语音/事件播放完全脱节。
+function maybePumpAdvance() {
+  if (pumping || exploding || serverBusy || !sid || !state) return;
+  if (state.finished || need || !moreSlice) return;
+  if (queuedSliceCount() >= 2) return;
+  pumpAdvance();
+}
+
 function applyResponse(res) {
   if (!res) return;
   if ('busy' in res) serverBusy = !!res.busy;
@@ -1432,47 +1447,46 @@ function applyResponse(res) {
   }
   const events = ingestEvents(res.events);
   const items = events.slice();
-  if (!bootstrapped) {
-    const snap = makeSnapshot(res);
-    if (snap) items.push(snap);   // 状态屏障：排在本片事件之后
-  }
+  const snap = makeSnapshot(res);
+  if (snap) items.push(snap);   // 状态屏障：排在本片事件之后；同时让队列能数清“当前片 + 预取片”
   if (items.length) {
     enqueue(items, afterQueueDrain);
   } else if (!processing) {
     afterQueueDrain();
   }
-  if (moreSlice && !need && state && !state.finished) pumpAdvance();
+  maybePumpAdvance();
 }
 
+// 每次只请求一片（≤1 批 LLM），下一片只在本片开始播放后预取（最多提前 1 片）。
 async function pumpAdvance() {
-  if (pumping || exploding || !sid || !state) return;
+  if (pumping || exploding || serverBusy || !sid || !state) return;
   if (state.finished || need || !moreSlice) return;
   const myEpoch = playEpoch;
   const mySid = sid;
   pumping = true;
   try {
-    while (moreSlice && !need && state && !state.finished && sid === mySid && playEpoch === myEpoch) {
-      const r = await api('POST', `${API}/game/${sid}/advance`, {});
-      if (sid !== mySid || playEpoch !== myEpoch) break;
-      if (!r.ok || !r.data || r.data.error) {
-        toast((r.data && r.data.error) || '推进失败，正在重试…', true);
-        serverBusy = true;
-        startPolling(1500);
-        break;
-      }
-      const d = r.data;
-      if (d.busy) {
-        serverBusy = true;
-        startPolling();
-        break;
-      }
-      serverBusy = false;
-      moreSlice = false;
-      applyResponse(d);
+    const r = await api('POST', `${API}/game/${sid}/advance`, {});
+    if (sid !== mySid || playEpoch !== myEpoch) return;
+    if (!r.ok || !r.data || r.data.error) {
+      toast((r.data && r.data.error) || '推进失败，正在重试…', true);
+      serverBusy = true;
+      startPolling(1500);
+      return;
     }
+    const d = r.data;
+    if (d.busy) {
+      serverBusy = true;
+      startPolling();
+      return;
+    }
+    serverBusy = false;
+    moreSlice = false;
+    applyResponse(d);
   } finally {
     pumping = false;
-    if (sid === mySid && playEpoch !== myEpoch && !exploding && state && !state.finished && !need && moreSlice) {
+    if (sid === mySid && playEpoch === myEpoch) {
+      maybePumpAdvance();
+    } else if (sid === mySid && playEpoch !== myEpoch && !exploding && state && !state.finished && !need && moreSlice) {
       pumpAdvance();
     }
   }
@@ -1539,6 +1553,7 @@ async function processQueue() {
     const ev = queue.shift();
     if (ev && ev.__wwSnapshot) {
       try { applySnapshot(ev); } catch (e) { console.error('[snapshot]', e); }
+      maybePumpAdvance();     // 本片播完、下一片即将开播：此时才预取再下一片（保持最多提前 1 片）
       continue;
     }
     setDockBusy(eventBusyLabel(ev), true);
@@ -1581,11 +1596,11 @@ async function afterQueueDrain() {
     return;
   }
   if (moreSlice) {
-    pumpAdvance();
+    maybePumpAdvance();
     return;
   }
   moreSlice = true;
-  pumpAdvance();
+  maybePumpAdvance();
 }
 
 // ------------------------------ 发言视图（全屏人脸 + 悬浮层） ------------------------------

@@ -897,7 +897,7 @@ async def api_advance(request):
             if game.s["need"] is None and not game.s["finished"]:
                 try:
                     # 切片协议：每次 /advance 最多推 1 批 LLM（一次 AI 发言 / 一次夜间行动 / 一波 ≤4 张票），
-                    # 十几秒内必回；more=True 由前端马上再拉下一片（与上一片的语音播放并行）
+                    # 十几秒内必回；more=True 由前端最多提前 1 片预取（与当前语音并行），不得连续跑完后续几天
                     res = await asyncio.to_thread(game.advance, 1)
                 except Exception as exc:  # noqa: BLE001
                     LOG.exception("advance failed")
