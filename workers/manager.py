@@ -1,280 +1,281 @@
 # -*- coding: utf-8 -*-
-"""RealFaceXG face worker 的启动、探活与状态查询。"""
+"""FleetHarness 组件客户端（取代旧的本地 face/asr worker 子进程管理）。
+
+同一台电脑只跑一个 FleetHarness 统一服务器（默认 http://127.0.0.1:8795），由它负责
+RealFaceXG（LivePortrait 标准版）与 ASR worker 的启动、显存/并发调度和健康检查。
+本模块只做两件事：
+  * 轮询 FleetHarness /health，把 components.face / components.asr 映射成旧接口的 status()；
+  * 提供 base_url 给 server.py 的 /preview、/chat-frames、/v1/asr 代理使用。
+
+数字人模式（FaceWorker.mode）：
+  - "lite"     : 浏览器内 WebGL2 轻量渲染（前端 /rf/game-lite.js + assets/lite-faces），不占服务端 GPU；
+  - "standard" : 使用 FleetHarness 的 RealFaceXG 标准版（LivePortrait）帧流（/preview、/chat-frames）；
+  - "off"      : 关闭数字人（--no-face / WEREWOLF_FACE=0）。
+两种模式都不再拉起本地子进程；standard_ready 来自 FleetHarness /health 的 components.face.ready。
+
+环境变量：WEREWOLF_FLEET_URL（或 FLEET_HARNESS_URL）覆盖 FleetHarness 地址。
+"""
 
 from __future__ import annotations
 
 import json
 import os
-import subprocess
-import sys
 import threading
 import time
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-REALFACE = Path(os.environ.get("REALFACEXG_HOME", "/Users/fxg/Documents/Newproj/2026/RealFaceXG"))
-PYTHON = REALFACE / ".venv" / "bin" / "python"
+import urllib.parse
+import urllib.request
 
 
-class FaceWorker:
-    """RealFaceXG 数字人服务管理。
+def default_fleet_url() -> str:
+    return (os.environ.get("WEREWOLF_FLEET_URL") or os.environ.get("FLEET_HARNESS_URL")
+            or "http://127.0.0.1:8795").rstrip("/")
 
-    mode:
-      - "lite"     : 浏览器内 WebGL2 轻量渲染（RealFaceXG realface-live/game.js → /rf/game-lite.js），
-                     不启动本地 LivePortrait worker，可水平扩展到海量并发；
-      - "standard" : 启动 workers/face_worker.py，由 /preview、/chat-frames 代理服务端口型帧（每人占 ~1 个 GPU worker）；
-      - "off"      : 关闭数字人（--no-face / WEREWOLF_FACE=0）。
-    """
 
-    def __init__(self, enabled: bool = True, mode: str | None = None):
+APP_HEADER = {"X-FH-App": "werewolf"}
+
+
+class FleetComponent:
+    """轮询 FleetHarness /health 的组件状态缓存（face / asr 共用）。"""
+
+    component_key = ""
+
+    def __init__(self, enabled: bool = True, fleet_url: str | None = None, poll_s: float = 3.0):
+        self.enabled = enabled
+        self.fleet_url = (fleet_url or default_fleet_url()).rstrip("/")
+        self.poll_s = poll_s
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._comp: dict = {}
+        self._fleet_ok = False
+        self._error: str | None = "disabled" if not enabled else None
+        self._checked = 0.0
+
+    # ------------------------------------------------------------ properties
+    @property
+    def base_url(self) -> str | None:
+        return self.fleet_url if self.enabled else None
+
+    @property
+    def ready(self) -> bool:
+        if not self.enabled:
+            return False
+        with self._lock:
+            return bool(self._comp.get("ready"))
+
+    @property
+    def alive(self) -> bool:
+        if not self.enabled:
+            return False
+        with self._lock:
+            return bool(self._comp.get("ready") or self._comp.get("loading"))
+
+    @property
+    def loading(self) -> bool:
+        with self._lock:
+            return bool(self._comp.get("loading"))
+
+    @property
+    def load_s(self) -> float | None:
+        with self._lock:
+            return self._comp.get("loadS")
+
+    @property
+    def model(self) -> str | None:
+        with self._lock:
+            return self._comp.get("model")
+
+    @property
+    def error(self) -> str | None:
+        with self._lock:
+            if not self.enabled:
+                return "disabled"
+            return self._error or self._comp.get("error") or None
+
+    def _port(self) -> int | None:
+        with self._lock:
+            url = self._comp.get("url") or ""
+        try:
+            p = urllib.parse.urlparse(url).port
+            return int(p) if p else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _fleet_ready(self) -> bool:
+        with self._lock:
+            return bool(self.enabled and self._comp.get("ready"))
+
+    # ------------------------------------------------------------ lifecycle
+    def start(self, timeout: float = 0.0) -> None:
+        """开始后台轮询 FleetHarness；timeout>0 时最多等待 timeout 秒直到组件 ready/loading。"""
+        if not self.enabled:
+            return
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self.refresh()
+        self._thread = threading.Thread(target=self._loop, name=f"fleet-{self.component_key}", daemon=True)
+        self._thread.start()
+        if timeout and timeout > 0:
+            deadline = time.time() + timeout
+            while time.time() < deadline and not (self.ready or self.loading):
+                time.sleep(0.3)
+
+    def stop(self) -> None:
+        self._stop.set()
+        t = self._thread
+        if t is not None and t.is_alive():
+            t.join(timeout=1.5)
+        self._thread = None
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self.poll_s):
+            self.refresh()
+
+    def refresh(self) -> None:
+        if not self.enabled:
+            return
+        try:
+            req = urllib.request.Request(self.fleet_url + "/health", headers=dict(APP_HEADER))
+            with urllib.request.urlopen(req, timeout=2.5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            comps = data.get("components") if isinstance(data, dict) else None
+            comp = (comps or {}).get(self.component_key) if isinstance(comps, dict) else None
+            if not isinstance(comp, dict):
+                raise RuntimeError("FleetHarness /health 缺少 components." + self.component_key)
+            with self._lock:
+                self._comp = dict(comp)
+                self._fleet_ok = True
+                self._error = None if comp.get("ready") or comp.get("loading") else (
+                    comp.get("error") or "FleetHarness 组件未就绪")
+                self._checked = time.time()
+        except Exception as exc:  # noqa: BLE001
+            with self._lock:
+                self._comp = {}
+                self._fleet_ok = False
+                self._error = f"FleetHarness 不可达 ({self.fleet_url}): {type(exc).__name__}: {exc}"
+                self._checked = time.time()
+
+    # ------------------------------------------------------------ status
+    def status(self) -> dict:
+        with self._lock:
+            comp = dict(self._comp)
+            err = self._error
+            fleet_ok = self._fleet_ok
+            checked = self._checked
+        alive = bool(comp.get("ready") or comp.get("loading"))
+        data = {
+            "enabled": self.enabled,
+            "ready": bool(self.enabled and comp.get("ready")),
+            "alive": bool(self.enabled and alive),
+            "healthy": bool(self.enabled and comp.get("ready") and fleet_ok),
+            "loading": bool(comp.get("loading")),
+            "mode": "fleet",
+            "source": "fleet-harness",
+            "fleet_url": self.fleet_url,
+            "fleet_ok": fleet_ok,
+            "port": self._port() if self.enabled else None,
+            "load_s": comp.get("loadS"),
+            "checked_at": checked,
+            "error": ("disabled" if not self.enabled else (err or comp.get("error") or None)),
+        }
+        data.update(self._extra_status(comp))
+        return data
+
+    def _extra_status(self, comp: dict) -> dict:
+        return {}
+
+
+class FaceWorker(FleetComponent):
+    """RealFaceXG 数字人：轻量版（浏览器渲染）与标准版（FleetHarness LivePortrait）统一入口。"""
+
+    component_key = "face"
+
+    def __init__(self, enabled: bool = True, mode: str | None = None, fleet_url: str | None = None,
+                 poll_s: float = 3.0):
         mode = mode or ("standard" if enabled else "off")
         if not enabled:
             mode = "off"
         if mode not in ("lite", "standard", "off"):
             raise ValueError(f"unknown face mode: {mode}")
+        super().__init__(enabled=mode != "off", fleet_url=fleet_url, poll_s=poll_s)
         self.mode = mode
-        self.enabled = mode != "off"
-        self.proc: subprocess.Popen | None = None
-        self.port: int | None = None
-        self.load_s: float | None = None
-        self.error: str | None = None
-        self.scratch = ROOT / "data" / "face_scratch"
-        self.ready_file = self.scratch / "ready.json"
-        self.log_file = ROOT / "logs" / "face_worker.log"
-        self._lock = threading.Lock()
-        self._start_lock = threading.Lock()
+        self.proc = None   # 兼容旧字段：FleetHarness 模式不再有本地 face worker 进程
 
     @property
     def needs_worker(self) -> bool:
-        """启动时是否需要拉起本地 LivePortrait face worker 子进程（默认 lite 不预启）。"""
-        return self.mode == "standard"
-
-    @property
-    def base_url(self) -> str | None:
-        return f"http://127.0.0.1:{self.port}" if self.port else None
+        """FleetHarness 模式不再拉起本地 LivePortrait 子进程。"""
+        return False
 
     @property
     def ready(self) -> bool:
-        return bool(self.port)
-
-    def _reap_dead(self):
-        """worker 进程意外退出时清掉过期端口，避免 health 继续报 ready。"""
-        proc = self.proc
-        if proc is not None and proc.poll() is not None:
-            with self._lock:
-                if self.proc is proc:
-                    if self.error is None and self.port is not None:
-                        self.error = f"face worker exited with {proc.returncode}"
-                    self.proc = None
-                    self.port = None
-
-    @property
-    def worker_alive(self) -> bool:
-        proc = self.proc
-        return bool(proc is not None and proc.poll() is None)
-
-    def start(self, timeout: float = 120.0):
         if not self.enabled:
-            self.error = "disabled"
-            return
+            return False
         if self.mode == "lite":
-            # 默认轻量版：启动时不预启人脸 worker（海量用户不占服务端 GPU）；
-            # standard 场景由 /api/face/standard 按需拉起（ensure_worker）。
-            self.error = None
-            return
-        self.ensure_worker(timeout)
+            return True   # 浏览器内 WebGL2 渲染，不依赖服务端 face
+        return super().ready
+
+    def start(self, timeout: float = 0.0) -> None:
+        # lite 模式也轮询 FleetHarness（用于感知标准版是否可用/切换），但不等待它就绪
+        super().start(timeout=0.0 if self.mode == "lite" else timeout)
 
     def ensure_worker(self, timeout: float = 120.0) -> bool:
-        """按需拉起 RealFaceXG face worker（幂等、非阻塞：只负责启动，就绪由后台线程写 port）。"""
+        """切换标准版前刷新一次 FleetHarness 健康状态（不再启动本地子进程）。
+
+        返回 FleetHarness components.face.ready；未就绪时 error 给出原因，前端继续轮询
+        /api/health?fresh=1 的 face.standard_ready。
+        """
         if not self.enabled:
-            self.error = "disabled"
+            with self._lock:
+                self._error = "disabled"
             return False
-        with self._start_lock:
-            self._reap_dead()
-            if self.port:
-                return True
-            if self.proc is not None and self.proc.poll() is None:
-                return True  # 已在加载中，重复请求直接复用
-            if not PYTHON.exists():
-                self.error = f"RealFaceXG python not found: {PYTHON}"
-                return False
-            self.scratch.mkdir(parents=True, exist_ok=True)
-            self.log_file.parent.mkdir(parents=True, exist_ok=True)
-            self.ready_file.unlink(missing_ok=True)
-            env = dict(os.environ)
-            env["REALFACEXG_HOME"] = str(REALFACE)
-            env["PYTHONUNBUFFERED"] = "1"
-            cmd = [str(PYTHON), str(ROOT / "workers" / "face_worker.py"),
-                   "--ready-file", str(self.ready_file), "--scratch", str(self.scratch)]
-            log = open(self.log_file, "ab")
-            try:
-                proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=log, stderr=log,
-                                        stdin=subprocess.DEVNULL)
-            finally:
-                log.close()
-            self.proc = proc
-            self.port = None
-            self.load_s = None
-            self.error = None
-            threading.Thread(target=self._wait_ready, args=(proc, timeout), daemon=True).start()
+        self.refresh()
+        if self._fleet_ready():
+            with self._lock:
+                self._error = None
             return True
-
-    def _wait_ready(self, proc: subprocess.Popen, timeout: float):
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if self.proc is not proc:
-                return
-            if proc.poll() is not None:
-                with self._lock:
-                    if self.proc is proc:
-                        self.error = f"face worker exited with {proc.returncode}"
-                return
-            if self.ready_file.exists():
-                try:
-                    info = json.loads(self.ready_file.read_text())
-                    with self._lock:
-                        if self.proc is not proc:
-                            return
-                        self.port = int(info["port"])
-                        self.load_s = info.get("load_s")
-                        self.error = None
-                    return
-                except (ValueError, KeyError, OSError):
-                    pass
-            time.sleep(0.4)
         with self._lock:
-            if self.proc is proc and not self.port:
-                self.error = "face worker start timeout"
+            comp = dict(self._comp)
+            if not self._error:
+                self._error = comp.get("error") or "FleetHarness RealFaceXG 标准版未就绪"
+        return False
 
     def status(self) -> dict:
-        self._reap_dead()
-        alive = self.worker_alive
-        standard_ready = bool(self.port)
+        base = super().status()
+        fleet_ready = bool(base.get("ready"))
+        port = base.get("port")
+        out = dict(base)
+        out["mode"] = self.mode
+        out["standard_available"] = self.mode != "off"
+        out["standard_ready"] = fleet_ready if self.mode != "off" else False
         if self.mode == "lite":
-            return {
-                "enabled": True,
-                "ready": True,
-                "alive": alive,
-                "mode": "lite",
-                "port": self.port,
-                "load_s": self.load_s,
-                "error": self.error,
-                "standard_available": True,
-                "standard_ready": standard_ready,
-            }
-        return {
-            "enabled": self.enabled,
-            "ready": self.ready,
-            "alive": alive,
-            "mode": self.mode,
-            "port": self.port,
-            "load_s": self.load_s,
-            "error": self.error,
-            "standard_available": self.enabled,
-            "standard_ready": standard_ready if self.enabled else False,
-        }
+            # 轻量版：本端就是就绪态（浏览器渲染），不占服务端 GPU；standard_ready 仅表示
+            # FleetHarness 标准版是否可供大厅切用。
+            out.update({"enabled": True, "ready": True, "alive": False,
+                        "port": port if fleet_ready else None})
+        elif self.mode == "off":
+            out.update({"enabled": False, "ready": False, "alive": False, "port": None,
+                        "error": "disabled"})
+        else:  # standard
+            out.update({"enabled": True, "ready": fleet_ready,
+                        "alive": bool(fleet_ready or base.get("loading")), "port": port if fleet_ready else None})
+        return out
 
-    def stop(self):
-        with self._start_lock:
-            proc = self.proc
-            if proc and proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-            self.proc = None
-            self.port = None
-            self.load_s = None
-
-
-class AsrWorker:
-    """本地 ASR worker（MLX Qwen3-ASR，VoiceChat tts_lab 环境）。"""
-
-    def __init__(self, enabled: bool = True):
-        self.enabled = enabled
-        self.proc: subprocess.Popen | None = None
-        self.port: int | None = None
-        self.load_s: float | None = None
-        self.error: str | None = None
-        self.model: str | None = None
-        self.ready_file = ROOT / "data" / "asr_worker" / "ready.json"
-        self.log_file = ROOT / "logs" / "asr_worker.log"
-        self.python = Path(os.environ.get(
-            "WEREWOLF_ASR_PYTHON",
-            "/Users/fxg/Documents/Newproj/2026/VoiceChat/tts_lab/.venv/bin/python"))
-        self._seq = 0
-        self._lock = threading.Lock()
-
-    @property
-    def base_url(self) -> str | None:
-        return f"http://127.0.0.1:{self.port}" if self.port else None
-
-    @property
-    def ready(self) -> bool:
-        return bool(self.port)
-
-    def start(self, timeout: float = 90.0):
-        if not self.enabled:
-            self.error = "disabled"
-            return
-        if not self.python.exists():
-            self.error = f"ASR python not found: {self.python}"
-            return
-        self.ready_file.parent.mkdir(parents=True, exist_ok=True)
-        self.log_file.parent.mkdir(parents=True, exist_ok=True)
-        self.ready_file.unlink(missing_ok=True)
-        env = dict(os.environ)
-        env["PYTHONUNBUFFERED"] = "1"
-        env["HF_HUB_OFFLINE"] = env.get("HF_HUB_OFFLINE", "1")
-        log = open(self.log_file, "ab")
-        cmd = [str(self.python), str(ROOT / "workers" / "asr_worker.py"),
-               "--ready-file", str(self.ready_file)]
-        self.proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=log, stderr=log,
-                                     stdin=subprocess.DEVNULL)
-        threading.Thread(target=self._wait_ready, args=(self.proc, timeout), daemon=True).start()
-
-    def _wait_ready(self, proc: subprocess.Popen, timeout: float):
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if proc.poll() is not None:
-                self.error = f"asr worker exited with {proc.returncode}"
-                return
-            if self.ready_file.exists():
-                try:
-                    info = json.loads(self.ready_file.read_text())
-                    with self._lock:
-                        if info.get("ready", True):
-                            self.port = int(info["port"])
-                            self.load_s = info.get("load_s")
-                            self.model = info.get("model")
-                            self.error = None
-                        else:
-                            self.error = info.get("error") or "ASR 模型加载失败"
-                    return
-                except (ValueError, KeyError, OSError):
-                    pass
-            time.sleep(0.3)
-        self.error = "asr worker start timeout"
-
-    def status(self) -> dict:
-        alive = bool(self.proc and self.proc.poll() is None)
-        return {
-            "enabled": self.enabled,
-            "ready": self.ready,
-            "alive": alive,
-            "port": self.port,
-            "model": self.model,
-            "load_s": self.load_s,
-            "error": self.error,
-        }
-
-    def stop(self):
-        if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
+    def stop(self) -> None:
+        super().stop()
         self.proc = None
-        self.port = None
+
+    def _extra_status(self, comp: dict) -> dict:
+        return {"engine": comp.get("engine") or "realfacexg",
+                "backend": comp.get("backend") or "liveportrait",
+                "people": comp.get("people") or []}
+
+
+class AsrWorker(FleetComponent):
+    """语音识别：统一由 FleetHarness 的 /v1/asr 提供（qwen3-asr / faster-whisper）。"""
+
+    component_key = "asr"
+    port = None  # 兼容旧字段：FleetHarness 模式下无本地 ASR 端口
+
+    def _extra_status(self, comp: dict) -> dict:
+        return {"model": comp.get("model"), "backend": comp.get("backend"), "provider": comp.get("provider")}

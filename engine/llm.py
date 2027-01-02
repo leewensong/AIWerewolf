@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""LLM 客户端与引擎注册表：OpenAI 兼容接口（Splash 本地 Qwen4 / Ollama 云端 DeepSeek）。
+"""LLM 客户端与引擎注册表：OpenAI 兼容接口（FleetHarness 网关：Qwen4 本地 / DeepSeek 云端）。
 
 默认引擎：DeepSeek 1214（deepseek-v4.1-flash:1214-cloud），开启 thinking、思考强度 high（高，默认）。
 注意：开启思考后 reasoning 与正文共用 max_tokens 预算，必须在正文预算上追加思考预算，
@@ -18,9 +18,24 @@ import urllib.request
 
 LOG = logging.getLogger("engine.llm")
 
-DEFAULT_BASE_URL = "http://127.0.0.1:8010/v1"
-DEFAULT_MODEL = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
-DEEPSEEK_BASE_URL = "http://127.0.0.1:11434/v1"
+# 统一模型网关：FleetHarness（同一台电脑只跑一个服务，默认 http://127.0.0.1:8795）。
+# Qwen4 与 DeepSeek 两个引擎的 /v1/chat/completions 都走 FleetHarness，由它转发到 Ollama
+# 并做会话/并发/显存统一调度；需要直连时可用 WEREWOLF_FLEET_URL / WEREWOLF_LLM_URL /
+# WEREWOLF_DEEPSEEK_URL 覆盖。
+FLEET_URL = (os.environ.get("WEREWOLF_FLEET_URL") or os.environ.get("FLEET_HARNESS_URL")
+             or "http://127.0.0.1:8795").rstrip("/")
+
+
+def fleet_v1_url() -> str:
+    """FleetHarness OpenAI 兼容网关地址（/v1）。"""
+    base = (os.environ.get("WEREWOLF_FLEET_URL") or os.environ.get("FLEET_HARNESS_URL")
+            or "http://127.0.0.1:8795").rstrip("/")
+    return base + "/v1"
+
+
+DEFAULT_BASE_URL = fleet_v1_url()
+DEFAULT_MODEL = "qwen4:35b-a3b"
+DEEPSEEK_BASE_URL = fleet_v1_url()
 DEEPSEEK_MODEL = "deepseek-v4.1-flash:1214-cloud"
 DEFAULT_ENGINE = "deepseek"
 
@@ -124,8 +139,8 @@ def engine_specs() -> list[dict]:
             "name": "Qwen4 本地",
             "short": "Qwen4",
             "model": os.environ.get("WEREWOLF_LLM_MODEL") or DEFAULT_MODEL,
-            "base_url": os.environ.get("WEREWOLF_LLM_URL") or DEFAULT_BASE_URL,
-            "desc": "本机 Splash 推理 · 离线稳定",
+            "base_url": os.environ.get("WEREWOLF_LLM_URL") or fleet_v1_url(),
+            "desc": "FleetHarness · 本机 Qwen4（Ollama）· 离线稳定",
             "reasoning_effort": None,
             "thinking": False,
             "timeout": float(os.environ.get("WEREWOLF_LLM_TIMEOUT") or 40.0),
@@ -136,8 +151,8 @@ def engine_specs() -> list[dict]:
             "name": "DeepSeek 1214",
             "short": "DeepSeek",
             "model": os.environ.get("WEREWOLF_DEEPSEEK_MODEL") or DEEPSEEK_MODEL,
-            "base_url": os.environ.get("WEREWOLF_DEEPSEEK_URL") or DEEPSEEK_BASE_URL,
-            "desc": "DeepSeek-V4.1 Flash 1214 · 思考强度 High（默认）· Ollama 云端",
+            "base_url": os.environ.get("WEREWOLF_DEEPSEEK_URL") or fleet_v1_url(),
+            "desc": "FleetHarness 网关 · DeepSeek-V4.1 Flash 1214 · 思考强度 High（默认）",
             # 默认开启 thinking，思考强度 high（可在大厅改档；WEREWOLF_DEEPSEEK_REASONING 可全局覆盖，none 关闭）
             "reasoning_effort": _deepseek_reasoning(),
             "thinking": True,
@@ -160,7 +175,7 @@ class LLMClient:
                  reasoning_effort: str | None = None, api_key: str | None = None,
                  fallbacks: list["LLMClient"] | None = None):
         self.engine_id = engine_id
-        self.base_url = (base_url or os.environ.get("WEREWOLF_LLM_URL") or DEFAULT_BASE_URL).rstrip("/")
+        self.base_url = (base_url or os.environ.get("WEREWOLF_LLM_URL") or fleet_v1_url()).rstrip("/")
         self.model = model or os.environ.get("WEREWOLF_LLM_MODEL") or DEFAULT_MODEL
         self.timeout = timeout
         self.reasoning_effort = reasoning_effort
@@ -226,7 +241,8 @@ class LLMClient:
         return payload
 
     def _headers(self) -> dict:
-        headers = {"Content-Type": "application/json"}
+        # X-FH-App 让 FleetHarness 的会话/资源用量按应用归因（直连 Ollama 时会被忽略）
+        headers = {"Content-Type": "application/json", "X-FH-App": "werewolf"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers

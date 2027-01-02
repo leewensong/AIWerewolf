@@ -18,7 +18,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
+from aiohttp import ClientSession, ClientTimeout, ClientWSTimeout, WSMsgType, web
 
 ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
@@ -1266,16 +1266,23 @@ async def api_asr(request):
         return err("录音太短，请按住说完整一句话")
     if len(body) > 16 * 1024 * 1024:
         return err("录音过长，请控制在 60 秒以内")
+    # FleetHarness 统一 ASR：/v1/asr 同时接受 WAV（audio/wav）与 16k 单声道 PCM16（audio/pcm）
+    ctype = "audio/wav" if body[:4] == b"RIFF" else "audio/pcm"
     try:
-        async with app["http"].post(asr.base_url + "/asr", data=body,
+        async with app["http"].post(asr.base_url + "/v1/asr", data=body,
+                                    headers={"Content-Type": ctype, "X-FH-App": "werewolf"},
                                     timeout=ClientTimeout(total=120)) as r:
-            data = await r.json()
+            data = await r.json(content_type=None)
             status = r.status
     except Exception as exc:  # noqa: BLE001
         LOG.warning("ASR 请求失败: %s", exc)
         return err("语音识别服务暂时不可用", 502)
     if status != 200:
-        return err(data.get("error") or "语音识别失败", 502)
+        message = data.get("error") if isinstance(data, dict) else None
+        if status in (429, 503, 504):
+            # FleetHarness 未就绪 / 显存排队 / 队列已满：按「暂时不可用」提示前端稍后再试
+            return err(message or "语音识别服务正在启动，请稍后再试", 503)
+        return err(message or "语音识别失败", 502)
     raw_text = data.get("text") or ""
     ctx = None
     sid = (request.query.get("sid") or "").strip()
@@ -1290,7 +1297,8 @@ async def api_asr(request):
     res = await asyncio.to_thread(calibrator.calibrate, raw_text, ctx)
     return ok({"text": res["text"], "raw": res["raw"], "changed": res["changed"],
                "source": res["source"], "engine": res["engine"], "fixes": res["fixes"],
-               "elapsed_ms": res["elapsed_ms"], "duration": data.get("duration")})
+               "elapsed_ms": res["elapsed_ms"], "duration": data.get("duration"),
+               "provider": data.get("provider"), "model": data.get("model")})
 
 
 async def api_audio(request):
@@ -1497,9 +1505,11 @@ async def proxy_preview(request):
     if not face.ready:
         return web.Response(status=503, text="face worker not ready")
     qs = request.query_string
+    # FleetHarness 兼容别名：GET /preview → GET /v1/face/frame（标准版 LivePortrait）
     url = face.base_url + "/preview" + (("?" + qs) if qs else "")
     try:
-        async with request.app["http"].get(url, timeout=ClientTimeout(total=30)) as r:
+        async with request.app["http"].get(url, headers={"X-FH-App": "werewolf"},
+                                           timeout=ClientTimeout(total=30)) as r:
             body = await r.read()
             return web.Response(body=body, status=r.status, content_type=r.content_type,
                                 headers={"Cache-Control": "no-store"})
@@ -1509,6 +1519,11 @@ async def proxy_preview(request):
 
 
 async def proxy_chat_frames(request):
+    """把浏览器的 /chat-frames（及 /v2/chat-frames）WebSocket 透传到 FleetHarness。
+
+    FleetHarness 的 WS /chat-frames 是 /v1/face/chat-frames 的兼容别名，协议与旧 RealFaceXG
+    完全一致（sentence/PCM/time ↔ float32 time + JPEG）。这里只做双向字节转发。
+    """
     face: FaceWorker = request.app["face"]
     ws_server = web.WebSocketResponse(max_msg_size=0, heartbeat=20)
     await ws_server.prepare(request)
@@ -1516,9 +1531,11 @@ async def proxy_chat_frames(request):
         await ws_server.close(code=1011, message=b"face worker not ready")
         return ws_server
     try:
+        # FleetHarness 兼容别名：WS /chat-frames → WS /v1/face/chat-frames（协议透传）
         ws_client = await request.app["http"].ws_connect(
             face.base_url + "/chat-frames", max_msg_size=0, heartbeat=20,
-            headers={"Origin": face.base_url}, timeout=ClientTimeout(total=30))
+            headers={"Origin": face.base_url, "X-FH-App": "werewolf"},
+            timeout=ClientWSTimeout(ws_close=10))
     except Exception as exc:  # noqa: BLE001
         LOG.warning("chat-frames connect failed: %s", exc)
         await ws_server.close(code=1011, message=b"face worker unavailable")
@@ -1565,15 +1582,15 @@ async def on_startup(app):
     if app.get("audio_cache_enabled"):
         app["audio_jobs"].set_cache_dir(app["store"].audio_cache_dir)
     face: FaceWorker = app["face"]
-    if face.needs_worker:
+    if face.enabled:
         await asyncio.to_thread(face.start)
-        LOG.info("face worker 启动中（日志：%s）", face.log_file)
-    elif face.mode == "lite":
-        LOG.info("数字人：轻量版（浏览器内 WebGL2 渲染，不启动 face worker）")
+        LOG.info("数字人：%s（FleetHarness %s）",
+                 "轻量版（浏览器内 WebGL2 渲染，标准版由 FleetHarness 提供）" if face.mode == "lite"
+                 else "标准版（FleetHarness LivePortrait 帧流）", face.fleet_url)
     asr: AsrWorker = app["asr"]
     if asr.enabled:
         await asyncio.to_thread(asr.start)
-        LOG.info("asr worker 启动中（日志：%s）", asr.log_file)
+        LOG.info("语音识别：FleetHarness %s（components.asr → /v1/asr）", asr.fleet_url)
     if app["tts_enabled"]:
         app["audio_jobs"].start()
     if app["tts_enabled"] and app["prewarm"]:
@@ -1605,7 +1622,7 @@ async def on_cleanup(app):
 
 
 def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tts_url=None,
-              asr_enabled=False, face_mode=None, audio_cache=None):
+              asr_enabled=False, face_mode=None, audio_cache=None, fleet_url=None):
     app = web.Application(client_max_size=16 * 1024 * 1024)
     app["llm_client"] = llm_client
     engines: dict[str, LLMClient] = {}
@@ -1619,14 +1636,17 @@ def build_app(llm_client, tts_enabled=True, face_enabled=True, prewarm=False, tt
                     pass
     app["llm_engines"] = engines
     app["tts_enabled"] = tts_enabled
-    app["tts"] = TtsClient(tts_url)
+    app["fleet_url"] = (fleet_url or os.environ.get("WEREWOLF_FLEET_URL")
+                        or os.environ.get("FLEET_HARNESS_URL") or "http://127.0.0.1:8795").rstrip("/")
+    app["tts"] = TtsClient(tts_url or fleet_url or app["fleet_url"])
     app["audio_jobs"] = AudioJobs(app["tts"], enabled=tts_enabled)
     # 只有真实对局服务才把实时 TTS 落盘成回放缓存；--stub 测试服务/隔离测试不写生产缓存，避免假 TTS 污染历史回放
     app["audio_cache_enabled"] = (llm_client is not None) if audio_cache is None else bool(audio_cache)
-    # face_mode: lite=浏览器内轻量渲染（不启动 worker）/ standard=服务端 RealFaceXG 帧渲染 / off=关闭。
+    # face_mode: lite=浏览器内轻量渲染 / standard=FleetHarness RealFaceXG 标准版帧流 / off=关闭。
     # 默认 face_enabled=True → standard（保持 build_app 既有语义）；main() 默认 lite。
-    app["face"] = FaceWorker(enabled=face_enabled, mode=face_mode)
-    app["asr"] = AsrWorker(enabled=asr_enabled)
+    # 两者都不再拉起本地子进程：标准版 worker 由 FleetHarness 统一托管。
+    app["face"] = FaceWorker(enabled=face_enabled, mode=face_mode, fleet_url=app["fleet_url"])
+    app["asr"] = AsrWorker(enabled=asr_enabled, fleet_url=app["fleet_url"])
     # ASR 术语校准：stub/无 LLM 的测试环境只有词典快路径；真实模式走 本地 Qwen4 → DeepSeek(关思考)
     app["asr_calibrator"] = AsrCalibrator.from_env(with_llm=llm_client is not None)
     app["presence"] = PresenceBoard(visits_path=DATA_DIR / "presence_visits.json")
@@ -1696,7 +1716,12 @@ def main():
     parser.add_argument("--no-tts", action="store_true", help="关闭 TTS 接口")
     parser.add_argument("--no-asr", action="store_true", help="关闭 ASR 语音识别 worker")
     parser.add_argument("--prewarm", action="store_true", help="启动时预热旁白音色")
+    parser.add_argument("--fleet-url", default=os.environ.get("WEREWOLF_FLEET_URL")
+                        or os.environ.get("FLEET_HARNESS_URL") or "",
+                        help="FleetHarness 统一服务器地址（默认 http://127.0.0.1:8795；LLM/TTS/ASR/RealFaceXG 均由此提供）")
     args = parser.parse_args()
+    if args.fleet_url:
+        os.environ["WEREWOLF_FLEET_URL"] = args.fleet_url.rstrip("/")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     stub = args.stub or os.environ.get("WEREWOLF_AI", "llm") == "stub"
@@ -1715,7 +1740,8 @@ def main():
     asr_enabled = not args.no_asr and os.environ.get("WEREWOLF_ASR", "1") != "0"
     app = build_app(llm_client, tts_enabled=tts_enabled, face_enabled=face_enabled,
                     prewarm=args.prewarm, tts_url=os.environ.get("WEREWOLF_TTS_URL"),
-                    asr_enabled=asr_enabled, face_mode=face_mode)
+                    asr_enabled=asr_enabled, face_mode=face_mode,
+                    fleet_url=args.fleet_url or None)
     if args.unix_socket:
         sock_path = Path(args.unix_socket)
         sock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1731,12 +1757,14 @@ def main():
                 probe.close()
                 sock_path.unlink(missing_ok=True)
         print(f"AI 狼人杀服务（Unix socket）：{sock_path}  (ai={'stub' if stub else llm_client.model}, "
-              f"tts={'on' if tts_enabled else 'off'}, face={face_mode}, data={DATA_DIR})", flush=True)
+              f"tts={'on' if tts_enabled else 'off'}, face={face_mode}, "
+              f"fleet={app['fleet_url']}, data={DATA_DIR})", flush=True)
         # Unix socket 上不能设置 SO_KEEPALIVE（aiohttp 默认会设，每次连接报 Errno 22），关掉
         web.run_app(app, path=str(sock_path), print=None, handle_signals=True, tcp_keepalive=False)
         return
     print(f"AI 狼人杀服务： http://{args.host}:{args.port}  (ai={'stub' if stub else llm_client.model}, "
-          f"tts={'on' if tts_enabled else 'off'}, face={face_mode}, data={DATA_DIR})", flush=True)
+          f"tts={'on' if tts_enabled else 'off'}, face={face_mode}, "
+          f"fleet={app['fleet_url']}, data={DATA_DIR})", flush=True)
     web.run_app(app, host=args.host, port=args.port, print=None, handle_signals=True)
 
 

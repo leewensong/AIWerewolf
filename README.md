@@ -33,33 +33,36 @@ AI 狼人杀已挂在公用 web 服务（`../WebXRJubensha/webharness_jubensha/s
 - 入口：剧场大厅 `http://<host>:8082/webharness_jubensha/index.html` 的「🐺 AI 狼人杀」导航按钮 / 首屏横幅，`href="werewolf/"`（相对路径）
 - 直链：`http://<host>:8082/webharness_jubensha/werewolf/`
 - 后端**不监听 TCP 端口**，只监听 Unix socket `../WebXRJubensha/_run/werewolf.sock`（`--unix-socket`）。公用服务收到 `/webharness_jubensha/werewolf/*` 请求时按需自动拉起
-  `RealFaceXG/.venv/bin/python server.py --unix-socket <sock> --prewarm`（默认 `--face-mode lite`，只按需拉起 ASR worker，不再拉起面部 worker），并同源反代全部 HTTP 接口（含 `/audio` 的 PCM 流式响应）、`/rf/game-lite.js` 与标准模式的 `/chat-frames` WebSocket（口型帧），沿用大厅同一套登录 Cookie。
+  `RealFaceXG/.venv/bin/python server.py --unix-socket <sock> --prewarm`（ASR 与标准版 RealFaceXG 均由本机 **FleetHarness** 统一提供，不再拉起 ASR/面部 worker；默认 `--face-mode lite`，标准版由大厅 `POST /api/face/standard` 刷新 FleetHarness 的 `components.face` 就绪状态），并同源反代全部 HTTP 接口（含 `/audio` 的 PCM 流式响应）、`/rf/game-lite.js` 与标准模式的 `/chat-frames` WebSocket（口型帧，透传到 FleetHarness），沿用大厅同一套登录 Cookie。
 - 前端全部是相对路径（`static/`、`assets/`、`api/`、`../rf/frames.js`、CSS 里 `url('../assets/table-bg.jpg')`），页面挂在任意子路径下都能直接跑。
 - 一般无需手动启动后端；需要单独重启时：
   `../RealFaceXG/.venv/bin/python server.py --unix-socket /Users/fxg/Documents/Newproj/2026/WebXRJubensha/_run/werewolf.sock --prewarm`
 
 ### 独立运行（开发 / 调试用）
 
-前置（均为本机常驻服务，Mac Studio 上已部署）：
+前置：**FleetHarness 统一服务器**（一台电脑只跑这一个服务，默认 `http://127.0.0.1:8795`，见 `../RealFaceXG/fleet-harness/README.md`）：
 
 | 依赖 | 地址 | 说明 |
 | --- | --- | --- |
-| Splash LLM | `http://127.0.0.1:8010/v1` | OpenAI 兼容接口，模型 `unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` |
-| VoiceChat TTS | `http://127.0.0.1:8791` | Qwen3-TTS 1.7B，lock 锚点模式，`POST /v1/speak/stream` 流式返回 24 kHz PCM16 |
-| RealFaceXG | `../RealFaceXG`（`studio-v2/ui/game-lite.js`） | lite 模式只读取前端 bundle 与烘焙素材，服务端零进程；standard 模式才由本项目拉起 `studio-v2/server.py` worker |
+| FleetHarness | `http://127.0.0.1:8795` | 统一提供 LLM（OpenAI 兼容 `/v1`：默认 `qwen4:35b-a3b` 离线引擎与 `deepseek-v4.1-flash:1214-cloud` 对局决策引擎）、TTS（`/v1/speak/stream`，24 kHz PCM16）、ASR（`/v1/asr`）、RealFaceXG 标准版 LivePortrait 帧流（`/preview`、`/chat-frames`）与会话/GPU 配额管理 |
+
+AI 狼人杀不再自己拉起 TTS / ASR / RealFaceXG worker 进程：`engine/llm.py`、`engine/tts.py`、`workers/manager.py`、`server.py` 都指向 FleetHarness（`/api/asr` 走 `/v1/asr`，`/preview` 与 `/chat-frames` 由后端双向代理到 FleetHarness，`workers/manager.py` 轮询 FleetHarness `/health` 的 `components.face` / `components.asr`）。`REALFACEXG_HOME`（或 `../RealFaceXG`）只用于读取前端 `studio-v2/ui/frames.js`、`game-lite.js` 与烘焙人像素材。
 
 启动服务（使用 RealFaceXG 的虚拟环境 Python，内含 aiohttp / numpy / PIL / torch）：
 
 ```bash
 cd /Users/fxg/Documents/Newproj/2026/AIWerewolf
 /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python server.py --port 8090 --prewarm
+
+# 指定 FleetHarness 地址（默认 http://127.0.0.1:8795，也可用 WEREWOLF_FLEET_URL / FLEET_HARNESS_URL）
+/Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python server.py --port 8090 --fleet-url http://127.0.0.1:8795
 ```
 
 然后浏览器打开 **http://127.0.0.1:8090/**：
 选一位角色 → 点击「以 XX 入座开局」→ 按底部操作栏完成夜晚行动 / 发言 / 投票，直到结算。
 
 首次进入时右上角三项服务会依次变绿（AI 决策 / 语音合成 / 轻量数字人 · 浏览器渲染）。
-轻量数字人不需要服务端加载：`/api/health` 的 `face` 直接是 `{ready:true, mode:'lite', alive:false, port:null, standard_available:true, standard_ready:false}`，v1（`/`）与 V2（`/v2/`）页面都只请求 `/rf/game-lite.js` 和当前角色的 `assets/lite-faces/<id>.json`。V2/经典版/XR 大厅选「标准版/全量版」时前端调 `POST /api/face/standard` 按需拉起共享 face worker，并每 600 ms 带 `?fresh=1` 轮询 `/api/health` 直到 `standard_ready:true`（此时 `mode` 仍为 `lite`、`alive:true`、`port`/`load_s` 有值）；standard 模式下 RealFaceXG worker 冷启动约 2–8 秒，未就绪时前端用静态人像 + 字幕继续对局，就绪后自动接管。若后端本来就是 `--face-mode standard`，启动时即拉起 worker，V2 默认选中标准版。
+轻量数字人不需要服务端加载：`/api/health` 的 `face` 直接是 `{ready:true, mode:'lite', alive:false, port:null, standard_available:true, standard_ready:false}`（`standard_ready` 反映 FleetHarness `components.face` 是否就绪），v1（`/`）与 V2（`/v2/`）页面都只请求 `/rf/game-lite.js` 和当前角色的 `assets/lite-faces/<id>.json`。V2/经典版/XR 大厅选「标准版/全量版」时前端调 `POST /api/face/standard` 刷新 FleetHarness 健康状态（不再拉起本地子进程），并每 600 ms 带 `?fresh=1` 轮询 `/api/health` 直到 `standard_ready:true`（此时 `mode` 仍为 `lite`、`port`/`load_s` 来自 FleetHarness 的 face worker）；FleetHarness 的 LivePortrait worker 未就绪时前端用静态人像 + 字幕继续对局，就绪后自动接管。若后端本来就是 `--face-mode standard`，直接使用 FleetHarness 标准版帧流，V2 默认选中标准版。
 
 ### 常用启动参数
 
@@ -75,8 +78,9 @@ python server.py --port 8098 --stub --no-face --no-tts
 
 # 只关掉某一项 / 切换人像链路
 python server.py --port 8090 --no-face              # 静态人像（等 face-mode off）
-python server.py --port 8090 --face-mode standard  # 回退 RealFaceXG 帧流 worker
+python server.py --port 8090 --face-mode standard  # 启动即走 FleetHarness RealFaceXG 标准版帧流
 python server.py --port 8090 --no-tts
+python server.py --port 8090 --fleet-url http://127.0.0.1:8795  # 指定 FleetHarness 地址
 
 # 只监听 Unix socket，不占 TCP 端口（公用 web 服务反代模式）
 python server.py --unix-socket ../WebXRJubensha/_run/werewolf.sock --prewarm
@@ -87,17 +91,19 @@ python server.py --unix-socket ../WebXRJubensha/_run/werewolf.sock --prewarm
 | `WEREWOLF_HOST` / `WEREWOLF_PORT` | `127.0.0.1` / `8090` | TCP 监听地址（独立运行模式） |
 | `WEREWOLF_SOCKET` | 空 | 设为路径等价 `--unix-socket`，只监听 Unix socket（公用服务反代模式） |
 | `WEREWOLF_AI` | `llm` | 设为 `stub` 等价 `--stub`（不调用 LLM，用启发式） |
-| `WEREWOLF_FACE_MODE` | `lite` | `lite` 浏览器内渲染轻量数字人（默认，不预启动面部 worker；V2 用户在大厅选标准版时可经 `POST /api/face/standard` 按需拉起共享 worker）/ `standard` 启动即拉起原 RealFaceXG 帧流 worker / `off` 静态人像（V2 禁用引擎选择）；命令行 `--face-mode` 等价 |
+| `WEREWOLF_FACE_MODE` | `lite` | `lite` 浏览器内渲染轻量数字人（默认；V2 用户在大厅选标准版时可经 `POST /api/face/standard` 刷新 FleetHarness `components.face` 状态并切用其标准版帧流）/ `standard` 启动即使用 FleetHarness RealFaceXG 标准版帧流 / `off` 静态人像（V2 禁用引擎选择）；命令行 `--face-mode` 等价 |
+| `WEREWOLF_FLEET_URL` / `FLEET_HARNESS_URL` | `http://127.0.0.1:8795` | FleetHarness 统一服务器地址（LLM / TTS / ASR / RealFaceXG 都从这里派生）；命令行 `--fleet-url` 等价 |
 | `WEREWOLF_FACE` | `1` | 设为 `0` 等价 `--no-face`（`face-mode off`），仍优先于默认 lite |
 | `WEREWOLF_TTS` | `1` | 设为 `0` 等价 `--no-tts` |
-| `WEREWOLF_TTS_URL` | `http://127.0.0.1:8791` | TTS 服务地址 |
-| `WEREWOLF_LLM_URL` / `WEREWOLF_LLM_MODEL` | `http://127.0.0.1:8010/v1` / Qwen4-35B | LLM 地址与模型 |
-| `REALFACEXG_HOME` | `/Users/fxg/Documents/Newproj/2026/RealFaceXG` | RealFaceXG 目录（提供 `studio-v2/server.py` 与 `ui/frames.js`） |
+| `WEREWOLF_TTS_URL` | `http://127.0.0.1:8795` | TTS 地址（默认 FleetHarness `/v1/speak/stream`；可单独覆盖） |
+| `WEREWOLF_LLM_URL` / `WEREWOLF_LLM_MODEL` | `http://127.0.0.1:8795/v1` / `qwen4:35b-a3b` | 覆盖 LLM 网关地址与模型（需为 FleetHarness `/v1/models` 中可用模型） |
+| `WEREWOLF_DEEPSEEK_MODEL` / `WEREWOLF_DEEPSEEK_URL` | `deepseek-v4.1-flash:1214-cloud` / FleetHarness `/v1` | 对局决策引擎（默认）的模型与地址覆盖（可选 `WEREWOLF_DEEPSEEK_REASONING` / `_TIMEOUT`） |
+| `REALFACEXG_HOME` | `/Users/fxg/Documents/Newproj/2026/RealFaceXG` | RealFaceXG 目录（提供 `studio-v2/ui/frames.js`、`game-lite.js` 前端资源；不再用于拉起 worker） |
 | `WEREWOLF_ASR_CALIBRATE` | `1` | 设为 `0` 关闭 ASR 术语校准（原样返回识别文本） |
 | `WEREWOLF_ASR_CALIBRATE_ENGINES` | `qwen,deepseek` | ASR 校准引擎链（按序尝试，开思考的引擎自动关思考；`dict` = 只用术语词典） |
 | `WEREWOLF_ASR_CALIBRATE_TIMEOUT` | `4.0` | 整次 ASR 校准的 LLM 总超时（秒）；超时 / 失败回退词典结果或原文 |
 
-降级策略：LLM 不可用时 AI 自动退化为规则启发式；TTS 不可用时前端以「字幕 + 定时」推进且不请求音频；轻量数字人默认不需要 RealFaceXG 服务端，WebGL2 不可用（或素材 404）时前端只显示静态人像；standard 模式下 RealFaceXG worker 不可用同样退回静态人像。任意单项掉线都不阻断对局。
+降级策略：FleetHarness 未启动时 LLM 退化为规则启发式、TTS 不可用时前端以「字幕 + 定时」推进且不请求音频、ASR 返回「语音识别服务暂时不可用」；轻量数字人默认不需要 FleetHarness，WebGL2 不可用（或素材 404）时前端只显示静态人像；standard 模式下 FleetHarness RealFaceXG 不可用同样退回静态人像。任意单项掉线都不阻断对局。
 
 默认 AI 引擎为 **DeepSeek-V4.1 Flash 1214**，默认思考强度 **high（高）**（`GET /api/meta` 的 `default_thinking="high"`）；大厅与 `POST /api/game/new` 的 `thinking` 仍可手动选 `max / high / medium / low`（缺省 `high`）。
 
@@ -122,15 +128,17 @@ python server.py --unix-socket ../WebXRJubensha/_run/werewolf.sock --prewarm
   ├─ 事件播放器：按序消费服务端返回的 events
   │    ├─ narrator / speech → POST /api/game/{sid}/audio {event} → 24kHz PCM 流
   │    │      └─ WebAudio 播放 + 轻量数字人 /rf/game-lite.js（lite：浏览器 WebGL2，读 assets/lite-faces/<id>.json）
-  │    │         或 standard：/rf/frames.js 的 portrait().start/append/tick → GET /preview、WS /chat-frames → face worker
+  │    │         或 standard：/rf/frames.js 的 portrait().start/append/tick → GET /preview、WS /chat-frames → FleetHarness RealFaceXG
   │    ├─ vote / death / private → 票型标记、出局样式、私密信息提示
   │    └─ 队列播完 → 若有 need 显示操作面板；否则 POST /api/game/{sid}/advance
   └─ 人类操作 → POST /api/game/{sid}/action { …字段, version }
 服务端 server.py (aiohttp)
   ├─ engine.Game 状态机（每局一个，线程内推进；LLM 调用与状态机隔离，提交 version 防并发覆盖）
-  ├─ engine.LocalAI：Splash LLM 提示词 + JSON 校验 + 启发式兜底
-  ├─ engine.TtsClient → VoiceChat 8791
-  └─ workers/manager.py → workers/face_worker.py（仅 standard 模式；lite 下 needs_worker=False，不启动进程）
+  ├─ engine.LocalAI：LLM 提示词 + JSON 校验 + 启发式兜底
+  ├─ engine.llm.LLMClient → FleetHarness /v1（Qwen4 离线 + DeepSeek 对局决策）
+  ├─ engine.TtsClient → FleetHarness /v1/speak/stream（8795）
+  ├─ /api/asr → FleetHarness /v1/asr；/preview、WS /chat-frames → FleetHarness（双向代理）
+  └─ workers/manager.py：FaceWorker / AsrWorker 轮询 FleetHarness /health（不拉起本地子进程）
 ```
 
 设计要点：
@@ -151,12 +159,12 @@ AIWerewolf/
 │   ├── rules.py              # 角色定义、板子配置 BOARDS（10 个版型：5 常规 + 5 带警长）、胜负判定
 │   ├── game.py               # 对局状态机：阶段推进、行动校验、视图/快照、事件
 │   ├── ai.py                 # AI 提示词、输出清理与校验、启发式决策
-│   ├── llm.py                # Splash（OpenAI 兼容）客户端
+│   ├── llm.py                # FleetHarness OpenAI 兼容网关客户端（Qwen4 / DeepSeek 引擎注册表、兜底与熔断）
 │   ├── asr_fix.py            # ASR 转写文本的狼人杀术语校准（词典快路径 + LLM 语境纠错 + 读音/座位号护栏）
-│   └── tts.py                # TTS 客户端
+│   └── tts.py                # FleetHarness TTS 客户端（/v1/speak/stream）
 ├── workers/
-│   ├── manager.py            # FaceWorker（lite/standard/off 三模式；lite 下不启进程）
-│   └── face_worker.py        # 仅 standard 模式：独立进程运行 RealFaceXG studio-v2，注册 12 张人像
+│   ├── manager.py            # FaceWorker / AsrWorker：轮询 FleetHarness /health 的组件状态客户端（不启动本地进程）
+│   └── face_worker.py        # [旧版遗留，未再被 server 拉起] 原 RealFaceXG 本地 worker 脚本
 ├── web/                      # index.html / style.css / app.js
 ├── assets/                   # portraits/*.png（448×448）、thumbs/*.jpg、table-bg.jpg、lite-faces/<id>.json（12 人轻量数字人素材，2.0 MB）
 ├── docs/                     # 游戏规则、开发测试计划、测试报告、screenshots/
@@ -210,7 +218,7 @@ AIWerewolf/
 | `POST /api/records/{sid}/audio` | 回放语音：`{event: <id>}` → 优先读 `data/records/audio/<sid>/<ev_id>.pcm` 实时原声；没有缓存时按记录文本与原角色音色补合成、原子写入缓存后返回 `audio/L16; rate=24000; channels=1` 流式 PCM；TTS 关闭 503、未知事件/未知角色 404/400 |
 | `POST /api/asr` | 语音识别 + 狼人杀术语校准：body 为 16 kHz 单声道 PCM16（或 WAV），可选 `?sid=` 带对局上下文（板子 / 阶段 / 存活座位）；返回 `{text（校准后，前端直接用）, raw, changed, source: llm/dict/none, engine, fixes: [{from,to}], elapsed_ms, duration}`；词典快路径「饮水→银水 / 冤家→预言家…」+ LLM 语境纠错（`llm.engine` 为 qwen / deepseek），超时或校验不过退回词典结果，不影响识别返回 |
 | `GET /rf/game-lite.js` | 轻量数字人浏览器 bundle（来自 `RealFaceXG/studio-v2/ui/game-lite.js`，no-cache） |
-| `GET /preview` / `WS /chat-frames` | 代理到 RealFaceXG face worker：standard 模式或 V1/XR/V2 用户经 `POST /api/face/standard` 拉起共享 worker 后可用；未拉起/off 返回 503 |
+| `GET /preview` / `WS /chat-frames` | 代理到 FleetHarness 的 RealFaceXG 标准版（`/preview`、`/chat-frames`）：standard 模式或 V1/XR/V2 用户经 `POST /api/face/standard` 刷新 FleetHarness `components.face` 就绪后可用；FleetHarness 不可用/off 返回 503 |
 
 `need` 类型：`wolf_kill`（`{target}`；`step` 区分阶段——`nominate`=人类狼人先指刀，`final`=最终确认，此时 `nominee` 为人类指刀目标、`suggestions` 为 AI 队友建议，前端据此预选）、`witch`（`{save, poison}`）、`seer_check`（`{target}`）、`speak`（`{text}`，人类 10–600 字，上限由 `need.max` 下发、`/api/meta.human_speech_max` 同步；AI 发言仍按 200 字上限；带警长版型另有 `kind: "sheriff"` 警上发言 / `"sheriff_pk"` 警长 PK 发言）、`vote`（`{target:int|null}`）、`hunter_shoot`（`{target:int|null, words}`）、`guard`（`{target:int|null}`）、`sheriff_signup`（`{run: bool}` 是否上警）、`sheriff_withdraw`（`{withdraw: bool}` 是否退水）、`sheriff_vote`（`{target:int|null}`，`pk`/`allow_abstain` 区分轮次）、`sheriff_order`（`{dir: "left"|"right"}` 警左 / 警右）、`sheriff_transfer`（`{target:int|null}`，`null` = 撕毁警徽）。
 
@@ -230,7 +238,7 @@ NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e
 NODE_PATH=/Users/fxg/Documents/Newproj/2026/RealFaceXG/node_modules node tests/e2e_lobby_gallery_stub.mjs --base http://127.0.0.1:8199 --out docs/screenshots/lobby_studio_stub
 
 # 1) 规则 / 隔离 / 流程 / API / 记录回放集成（全量 16 个模块 224 例，秒级；含 test_sheriff、test_records）
-cd tests && /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python -W ignore -m unittest test_rules test_isolation test_game_flow test_boards_review test_api test_rules_edge test_vip test_busy test_slice test_audio_queue test_llm_fallback test_explode test_asr_fix test_wolf_nominate test_sheriff test_records
+cd tests && /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python -W ignore -m unittest test_rules test_isolation test_game_flow test_boards_review test_api test_rules_edge test_vip test_busy test_slice test_audio_queue test_llm_fallback test_explode test_asr_fix test_wolf_nominate test_sheriff test_records test_fleet_integration
 
 # 1.1) 整局记录 + 回放 E2E（见脚本头注释；无 TTS 用 8198，带假 TTS 用 8197 + 8399）
 #   cd /Users/fxg/Documents/Newproj/2026/AIWerewolf && /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python server.py --port 8198 --stub --no-face --no-tts --no-asr
@@ -253,7 +261,7 @@ NODE_PATH="/Users/fxg/Library/Application Support/Doubao/sandbox_runtime/.cache/
 NODE_PATH=".../node_modules" node tests/e2e_sheriff_stub.mjs --base http://127.0.0.1:8098 --out docs/screenshots/sheriff_stub/v1 --web /
 NODE_PATH=".../node_modules" node tests/e2e_sheriff_stub.mjs --base http://127.0.0.1:8098 --out docs/screenshots/sheriff_stub/v2 --web /v2/
 
-# 3) 真实链路冒烟（需 8010 LLM + 8791 TTS，并已启动 8090 真实服务）
+# 3) 真实链路冒烟（需已启动 FleetHarness 8795 与 8090 真实服务）
 /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python scripts/warm_voices.py
 /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python scripts/smoke_live.py --url http://127.0.0.1:8090
 

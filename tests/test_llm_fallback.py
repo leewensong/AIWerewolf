@@ -114,6 +114,16 @@ class TestThinkingFallback(unittest.TestCase):
         self.assertNotIn("reasoning_effort", p2)
         self.assertEqual(p2["max_tokens"], 100)
 
+    def test_fleet_gateway_defaults(self):
+        """默认引擎地址统一为 FleetHarness /v1（不再分别指向 8010 Splash / 11434 Ollama）。"""
+        self.assertEqual(llm_mod.fleet_v1_url(), "http://127.0.0.1:8795/v1")
+        for sp in llm_mod.engine_specs():
+            self.assertEqual(sp["base_url"], llm_mod.fleet_v1_url())
+            self.assertIn("FleetHarness", sp["desc"])
+        self.assertEqual(llm_mod.get_engine("qwen")["model"], "qwen4:35b-a3b")
+        self.assertEqual(llm_mod.get_engine("deepseek")["model"], "deepseek-v4.1-flash:1214-cloud")
+        self.assertEqual(llm_mod.LLMClient.for_engine("deepseek")._headers().get("X-FH-App"), "werewolf")
+
     def test_thinking_levels_constants(self):
         self.assertEqual(llm_mod.DEFAULT_THINKING, "high")
         self.assertEqual(llm_mod.THINKING_IDS, ["max", "high", "medium", "low"])
@@ -144,10 +154,13 @@ class TestEngineFallback(unittest.TestCase):
         import urllib.error
         c = self._client()
         calls = []
+        models = []
 
         def fake_urlopen(req, timeout=None):
+            payload = json.loads(req.data.decode("utf-8"))
             calls.append(req.full_url)
-            if "11434" in req.full_url:
+            models.append(payload.get("model"))
+            if payload.get("model") == llm_mod.DEEPSEEK_MODEL:
                 raise urllib.error.HTTPError(req.full_url, 502, "Bad Gateway", {}, None)
             return io.BytesIO(_resp("我是2号，兜底也能有人设地发言。"))
 
@@ -156,8 +169,9 @@ class TestEngineFallback(unittest.TestCase):
             out = c.complete([{"role": "user", "content": "hi"}], max_tokens=100)
         self.assertEqual(out, "我是2号，兜底也能有人设地发言。")
         self.assertEqual(len(calls), 2, calls)          # 主引擎 1 次（有兜底时不再原地重试）+ 兜底 1 次
-        self.assertIn("11434", calls[0])
-        self.assertIn("8010", calls[1])
+        # 两个引擎统一走 FleetHarness /v1 网关，按模型区分主引擎与兜底引擎
+        self.assertTrue(all(u.endswith("/v1/chat/completions") for u in calls), calls)
+        self.assertEqual(models, [llm_mod.DEEPSEEK_MODEL, "qwen4:35b-a3b"])
         self.assertFalse(sl.called)
         st = llm_mod.runtime_status()
         self.assertTrue(st["degraded"])
@@ -170,14 +184,15 @@ class TestEngineFallback(unittest.TestCase):
         calls = []
 
         def fake_urlopen(req, timeout=None):
-            calls.append(req.full_url)
+            payload = json.loads(req.data.decode("utf-8"))
+            calls.append(payload.get("model"))
             return io.BytesIO(_resp("兜底直接说话"))
 
         with mock.patch.object(llm_mod.urllib.request, "urlopen", side_effect=fake_urlopen):
             out = c.complete([{"role": "user", "content": "hi"}], max_tokens=100)
         self.assertEqual(out, "兜底直接说话")
         self.assertEqual(len(calls), 1)
-        self.assertIn("8010", calls[0])                 # 熔断期内完全不访问 11434
+        self.assertEqual(calls[0], "qwen4:35b-a3b")     # 熔断期内完全不访问 DeepSeek，直接走 Qwen4 兜底
 
     def test_primary_recovery_clears_down_state(self):
         import time as _time

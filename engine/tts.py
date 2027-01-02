@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
-"""TTS 客户端：调用本机 VoiceChat tts_service（默认 127.0.0.1:8791）。
+"""TTS 客户端：统一调用 FleetHarness（默认 http://127.0.0.1:8795）。
 
 POST /v1/speak/stream {text, voice_desc, emotion} → audio/L16 24kHz 单声道 PCM 流。
+FleetHarness 的 /v1/speak/stream 是 /v1/tts/stream 的兼容别名，后端由它按需拉起/复用 TTS worker。
+WEREWOLF_TTS_URL 可覆盖地址（兼容旧的直连 tts_service 8791）。
 """
 
 from __future__ import annotations
@@ -41,9 +43,18 @@ def tts_text(text: str) -> str:
     return t or text.strip()
 
 
+DEFAULT_FLEET_URL = "http://127.0.0.1:8795"
+APP_HEADER = {"X-FH-App": "werewolf"}
+
+
+def default_tts_url() -> str:
+    return (os.environ.get("WEREWOLF_TTS_URL") or os.environ.get("WEREWOLF_FLEET_URL")
+            or os.environ.get("FLEET_HARNESS_URL") or DEFAULT_FLEET_URL).rstrip("/")
+
+
 class TtsClient:
     def __init__(self, base_url: str | None = None):
-        self.base_url = (base_url or os.environ.get("WEREWOLF_TTS_URL") or "http://127.0.0.1:8791").rstrip("/")
+        self.base_url = (base_url or default_tts_url()).rstrip("/")
 
     def _conn(self, timeout: float) -> http.client.HTTPConnection:
         u = urllib.parse.urlparse(self.base_url)
@@ -52,8 +63,28 @@ class TtsClient:
 
     def health(self, timeout: float = 2.0) -> dict:
         try:
-            with urllib.request.urlopen(self.base_url + "/health", timeout=timeout) as resp:
+            req = urllib.request.Request(self.base_url + "/health", headers=dict(APP_HEADER))
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
+            if isinstance(data.get("components"), dict) and "tts" in data["components"]:
+                # FleetHarness 统一健康格式：取 components.tts
+                comp = data["components"].get("tts") or {}
+                return {
+                    "available": True,
+                    "ready": bool(comp.get("ready")),
+                    "enabled": True,
+                    "fleet": True,
+                    "service": data.get("service"),
+                    "version": data.get("version"),
+                    "model": comp.get("model"),
+                    "engine": comp.get("engine"),
+                    "mode": comp.get("mode"),
+                    "sampleRate": comp.get("sampleRate"),
+                    "loadS": comp.get("loadS"),
+                    "error": comp.get("error") or data.get("error") or "",
+                    "fleetReady": bool(data.get("ready")),
+                    "fleetComponents": {k: bool((v or {}).get("ready")) for k, v in data["components"].items()},
+                }
             data["available"] = True
             data["ready"] = bool(data.get("ready", data.get("available", True)))
             return data
@@ -72,7 +103,8 @@ class TtsClient:
         try:
             conn.connect()
             conn.request("POST", "/v1/speak/stream", body=body,
-                         headers={"Content-Type": "application/json", "Content-Length": str(len(body))})
+                         headers={"Content-Type": "application/json", "Content-Length": str(len(body)),
+                                  **APP_HEADER})
             resp = conn.getresponse()
             if resp.status != 200:
                 detail = resp.read(2048).decode("utf-8", "ignore")

@@ -848,11 +848,20 @@ class ApiTestCase(AioHTTPTestCase):
         seen_bodies = []
 
         async def fake_asr(request):
-            seen_bodies.append(len(await request.read()))
-            return web.json_response({"text": asr_text, "duration": 3.4})
+            seen_bodies.append((len(await request.read()), request.headers.get("Content-Type"),
+                                request.headers.get("X-FH-App")))
+            return web.json_response({"text": asr_text, "duration": 3.4,
+                                      "provider": "qwen3-asr", "model": "Qwen3-ASR-0.6B"})
+
+        async def fake_health(request):
+            return web.json_response({
+                "ok": True, "service": "fleet-harness", "ready": True,
+                "components": {"asr": {"ready": True, "model": "Qwen3-ASR-0.6B", "provider": "qwen3-asr"},
+                               "face": {"ready": True}}})
 
         fake = web.Application()
-        fake.router.add_post("/asr", fake_asr)
+        fake.router.add_get("/health", fake_health)
+        fake.router.add_post("/v1/asr", fake_asr)
         runner = web.AppRunner(fake)
         await runner.setup()
         site = web.TCPSite(runner, "127.0.0.1", 0)
@@ -860,8 +869,10 @@ class ApiTestCase(AioHTTPTestCase):
         port = site._server.sockets[0].getsockname()[1]  # noqa: SLF001
 
         app = self.client.app
-        app["asr"].enabled = True      # 默认不启 worker（避免测试拉起子进程）；这里只把「就绪」标志指向假 worker
-        app["asr"].port = port
+        # 默认不启 ASR；这里把组件指向假 FleetHarness 并刷新一次健康（components.asr.ready=true）
+        app["asr"].enabled = True
+        app["asr"].fleet_url = f"http://127.0.0.1:{port}"
+        await asyncio.to_thread(app["asr"].refresh)   # 同事件循环上的 fake fleet：放到线程里请求，避免阻塞事件循环
         cal = app["asr_calibrator"]
         try:
             cal.enabled = True
@@ -881,7 +892,9 @@ class ApiTestCase(AioHTTPTestCase):
             self.assertIsInstance(d["elapsed_ms"], int)
             joined = "|".join(f["from"] + "→" + f["to"] for f in d["fixes"])
             self.assertIn("银水", joined)
-            self.assertEqual(seen_bodies[-1], 10000)      # PCM 原样转发给 ASR worker
+            self.assertEqual(seen_bodies[-1][0], 10000)   # PCM 原样转发给 FleetHarness /v1/asr
+            self.assertEqual(seen_bodies[-1][1], "audio/pcm")
+            self.assertEqual(seen_bodies[-1][2], "werewolf")
 
             # 2) LLM 校准 + 对局上下文（sid）：语境纠错（读→毒）结果直接作为 text 返回
             r = await self.client.post("/api/game/new", json={"avatar": "linzhixia"})
@@ -964,16 +977,22 @@ class ApiTestCase(AioHTTPTestCase):
         from workers.manager import FaceWorker
         self.assertEqual(FaceWorker().mode, "standard")
         self.assertEqual(FaceWorker(enabled=False).mode, "off")
-        w = FaceWorker(mode="lite")
+        w = FaceWorker(mode="lite", fleet_url="http://127.0.0.1:9")
         self.assertTrue(w.enabled)
         self.assertFalse(w.needs_worker)
-        w.start()
-        self.assertIsNone(w.proc)
-        st = w.status()
-        self.assertEqual((st["mode"], st["enabled"], st["ready"], st["alive"]), ("lite", True, True, False))
+        await asyncio.to_thread(w.start)
+        try:
+            self.assertIsNone(w.proc)
+            st = w.status()
+            self.assertEqual((st["mode"], st["enabled"], st["ready"], st["alive"]), ("lite", True, True, False))
+            self.assertEqual(st["source"], "fleet-harness")
+            self.assertIsNone(st["port"])
+        finally:
+            w.stop()
 
         from aiohttp.test_utils import TestClient, TestServer
-        app2 = srv.build_app(llm_client=None, tts_enabled=False, face_enabled=True, face_mode="lite")
+        app2 = srv.build_app(llm_client=None, tts_enabled=False, face_enabled=True, face_mode="lite",
+                             fleet_url="http://127.0.0.1:9")
         async with TestClient(TestServer(app2)) as client2:
             h = await (await client2.get("/api/health")).json()
             f = h["face"]
@@ -1194,18 +1213,15 @@ class ApiTestCase(AioHTTPTestCase):
         self.assertTrue(st["standard_available"])
         self.assertFalse(st["standard_ready"])
         self.assertFalse(st["alive"])
-        # 非阻塞 ensure_worker：Python 缺失时记录错误并返回 False，不改变默认 lite 模式
-        old_python = mgr.PYTHON
-        try:
-            mgr.PYTHON = Path("/nonexistent/python-for-face-worker")
-            self.assertFalse(w.ensure_worker(timeout=1.0))
-            self.assertIn("not found", w.error or "")
-            self.assertEqual(w.mode, "lite")
-            self.assertFalse(w.needs_worker)
-        finally:
-            mgr.PYTHON = old_python
+        # ensure_worker 不再拉起本地子进程，只刷新 FleetHarness 健康；不可达时返回 False 且不改默认 lite 模式
+        w.fleet_url = "http://127.0.0.1:9"
+        self.assertFalse(w.ensure_worker(timeout=1.0))
+        self.assertIn("FleetHarness", w.error or "")
+        self.assertEqual(w.mode, "lite")
+        self.assertFalse(w.needs_worker)
 
-        app2 = srv.build_app(llm_client=None, tts_enabled=False, face_enabled=True, face_mode="lite")
+        app2 = srv.build_app(llm_client=None, tts_enabled=False, face_enabled=True, face_mode="lite",
+                             fleet_url="http://127.0.0.1:9")
         async with TestClient(TestServer(app2)) as client2:
             h = await (await client2.get("/api/health")).json()
             f = h["face"]
@@ -1213,12 +1229,13 @@ class ApiTestCase(AioHTTPTestCase):
             self.assertFalse(f["standard_ready"])
             self.assertTrue(f["standard_available"])
 
-            # 用假 ensure_worker 模拟按需拉起（不加载真实 RealFaceXG 模型）：POST 幂等启动，status 立即可查
+            # 用假 ensure_worker 模拟 FleetHarness components.face 就绪：POST 幂等刷新，status 立即可查
             calls = []
             def fake_ensure(timeout=120.0):
                 calls.append(timeout)
-                app2["face"].port = 45678
-                app2["face"].load_s = 1.25
+                app2["face"]._comp = {"ready": True, "url": "http://127.0.0.1:45678", "loadS": 1.25}
+                app2["face"]._fleet_ok = True
+                app2["face"]._error = None
                 return True
             app2["face"].ensure_worker = fake_ensure
             r = await client2.post("/api/face/standard")
@@ -1230,6 +1247,7 @@ class ApiTestCase(AioHTTPTestCase):
             self.assertTrue(f2["standard_ready"])
             self.assertEqual(f2["port"], 45678)
             self.assertEqual(f2["load_s"], 1.25)
+            self.assertEqual(f2["source"], "fleet-harness")
             # ?fresh=1 跳过 health 2s 缓存，能立刻看到 standard_ready
             h2 = await (await client2.get("/api/health?fresh=1")).json()
             self.assertTrue(h2["face"]["standard_ready"])

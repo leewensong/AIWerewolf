@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""预热并体检本机 TTS 服务（VoiceChat tts_service）的 12 个角色音色 + 旁白音色。
+"""预热并体检 TTS 服务（FleetHarness 统一网关，兼容直连 tts_service）的 12 个角色音色 + 旁白音色。
 
 对每个音色发一条短句到 POST /v1/speak/stream，记录首字节时间（TTFB）、总耗时、
 返回的 PCM 字节数与锚点 ID（X-Anchor-Id），促使服务端加载/生成定妆锚点。
 
 用法：
   /Users/fxg/Documents/Newproj/2026/RealFaceXG/.venv/bin/python scripts/warm_voices.py \
-      [--url http://127.0.0.1:8791] [--out logs/voices_warm.json]
+      [--url http://127.0.0.1:8795] [--out logs/voices_warm.json]
 """
 
 from __future__ import annotations
@@ -73,7 +73,9 @@ def synth(url: str, text: str, voice: str, timeout: float = 240.0) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="预热 12 个角色音色 + 旁白音色")
-    ap.add_argument("--url", default="http://127.0.0.1:8791", help="tts_service 地址")
+    import os
+    default_url = os.environ.get("WEREWOLF_TTS_URL") or os.environ.get("WEREWOLF_FLEET_URL") or "http://127.0.0.1:8795"
+    ap.add_argument("--url", default=default_url, help="FleetHarness（或直连 tts_service）地址")
     ap.add_argument("--text", default="轮到你发言了，请结合前面的信息说出你的判断。")
     ap.add_argument("--out", default=str(ROOT / "logs" / "voices_warm.json"))
     args = ap.parse_args()

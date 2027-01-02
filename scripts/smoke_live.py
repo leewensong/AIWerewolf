@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """真实链路冒烟测试（LLM + TTS + RealFaceXG）：通过 HTTP API 自动打完一整局。
 
-前置：本机 Splash LLM（127.0.0.1:8010）、tts_service（127.0.0.1:8791）已运行，
-      并且已启动真实模式服务：
+前置：同机 FleetHarness 统一服务器（默认 127.0.0.1:8795，提供 LLM/TTS/ASR/RealFaceXG）已运行，
+      并且已启动真实模式服务（默认直接连 FleetHarness，无需再单独起 Splash/TTS/worker）：
         cd AIWerewolf && .venv/bin/python server.py --port 8090 --prewarm
 
 检查项：
